@@ -54,6 +54,7 @@
   "dungeon": {
     "rounds": 9,
     "bossRound": 10,
+    "bossCardDeployRound": 10,
     "healInsideDungeon": false,
     "evacuateAfterRound": 9,
     "rotation": "benchedUntilAllOthersFought"

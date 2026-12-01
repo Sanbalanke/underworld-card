@@ -108,6 +108,7 @@ export interface TournamentConfig {
 export interface DungeonConfig {
   rounds: number
   bossRound: number
+  bossCardDeployRound: number
   healInsideDungeon: boolean
   evacuateAfterRound: number
   rotation: string

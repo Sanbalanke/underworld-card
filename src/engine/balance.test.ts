@@ -90,4 +90,9 @@ describe('balance config', () => {
     expect(balance.dungeon.rounds).toBeGreaterThan(0)
     expect(balance.dungeon.bossRound).toBeGreaterThan(balance.dungeon.rounds)
   })
+
+  it('deploys the player boss card only on the boss round', () => {
+    expect(balance.dungeon.bossCardDeployRound).toBe(balance.dungeon.bossRound)
+    expect(balance.dungeon.bossCardDeployRound).toBeGreaterThan(balance.dungeon.rounds)
+  })
 })
