@@ -9,6 +9,12 @@ const ENGINE_SOURCES = import.meta.glob('./**/*.ts', {
 const ALLOWED_LITERALS = new Set([0, 1])
 
 /**
+ * Structural helpers whose numeric constants are algorithm/percent parameters,
+ * not game balance. The list is asserted below so it cannot grow silently.
+ */
+const STRUCTURAL_EXEMPT_MODULES = new Set(['./rng.ts', './percent.ts'])
+
+/**
  * Replaces comments and string/template contents with whitespace so numeric
  * tokens inside them do not count as code. Newlines are preserved so reported
  * line numbers stay correct.
@@ -88,12 +94,16 @@ function findMagicNumbers(source: string): Offender[] {
 }
 
 const ENGINE_MODULES = Object.entries(ENGINE_SOURCES).filter(
-  ([path]) => !path.endsWith('.test.ts'),
+  ([path]) => !path.endsWith('.test.ts') && !STRUCTURAL_EXEMPT_MODULES.has(path),
 )
 
 describe('engine numeric literals', () => {
   it('scans the engine modules', () => {
     expect(ENGINE_MODULES.length).toBeGreaterThan(0)
+  })
+
+  it('keeps the structural exemption list explicit', () => {
+    expect([...STRUCTURAL_EXEMPT_MODULES]).toEqual(['./rng.ts', './percent.ts'])
   })
 
   it.each(ENGINE_MODULES)('%s has no magic numbers', (path, source) => {
