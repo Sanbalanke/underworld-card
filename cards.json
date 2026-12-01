@@ -12,6 +12,18 @@
     ]
   },
   {
+    "id": "light-luchnik",
+    "faction": "light",
+    "cls": "archer",
+    "name": "Лучник зари",
+    "isBoss": false,
+    "levels": [
+      { "atk": 10, "hp": 42, "art": "art/light-luchnik-1.png" },
+      { "atk": 13, "hp": 56, "art": "art/light-luchnik-2.png" },
+      { "atk": 17, "hp": 74, "art": "art/light-luchnik-3.png" }
+    ]
+  },
+  {
     "id": "light-zhritsa",
     "faction": "light",
     "cls": "mage",
@@ -36,6 +48,30 @@
     ]
   },
   {
+    "id": "light-arkhangel",
+    "faction": "light",
+    "cls": "boss",
+    "name": "Архангел",
+    "isBoss": true,
+    "levels": [
+      { "atk": 18, "hp": 120, "art": "art/light-arkhangel-1.png" },
+      { "atk": 24, "hp": 160, "art": "art/light-arkhangel-2.png" },
+      { "atk": 32, "hp": 210, "art": "art/light-arkhangel-3.png" }
+    ]
+  },
+  {
+    "id": "darkness-mechnik",
+    "faction": "darkness",
+    "cls": "warrior",
+    "name": "Тёмный мечник",
+    "isBoss": false,
+    "levels": [
+      { "atk": 9, "hp": 56, "art": "art/darkness-mechnik-1.png" },
+      { "atk": 12, "hp": 74, "art": "art/darkness-mechnik-2.png" },
+      { "atk": 16, "hp": 98, "art": "art/darkness-mechnik-3.png" }
+    ]
+  },
+  {
     "id": "darkness-luchnitsa",
     "faction": "darkness",
     "cls": "archer",
@@ -45,18 +81,6 @@
       { "atk": 10, "hp": 42, "art": "art/darkness-luchnitsa-1.png" },
       { "atk": 13, "hp": 56, "art": "art/darkness-luchnitsa-2.png" },
       { "atk": 17, "hp": 74, "art": "art/darkness-luchnitsa-3.png" }
-    ]
-  },
-  {
-    "id": "darkness-vsadnik",
-    "faction": "darkness",
-    "cls": "rider",
-    "name": "Всадник бездны",
-    "isBoss": false,
-    "levels": [
-      { "atk": 9, "hp": 50, "art": "art/darkness-vsadnik-1.png" },
-      { "atk": 12, "hp": 66, "art": "art/darkness-vsadnik-2.png" },
-      { "atk": 16, "hp": 88, "art": "art/darkness-vsadnik-3.png" }
     ]
   },
   {
@@ -72,6 +96,30 @@
     ]
   },
   {
+    "id": "darkness-vsadnik",
+    "faction": "darkness",
+    "cls": "rider",
+    "name": "Всадник бездны",
+    "isBoss": false,
+    "levels": [
+      { "atk": 9, "hp": 50, "art": "art/darkness-vsadnik-1.png" },
+      { "atk": 12, "hp": 66, "art": "art/darkness-vsadnik-2.png" },
+      { "atk": 16, "hp": 88, "art": "art/darkness-vsadnik-3.png" }
+    ]
+  },
+  {
+    "id": "darkness-vladyka",
+    "faction": "darkness",
+    "cls": "boss",
+    "name": "Владыка теней",
+    "isBoss": true,
+    "levels": [
+      { "atk": 17, "hp": 110, "art": "art/darkness-vladyka-1.png" },
+      { "atk": 23, "hp": 148, "art": "art/darkness-vladyka-2.png" },
+      { "atk": 31, "hp": 196, "art": "art/darkness-vladyka-3.png" }
+    ]
+  },
+  {
     "id": "horde-rubaka",
     "faction": "horde",
     "cls": "warrior",
@@ -81,6 +129,18 @@
       { "atk": 11, "hp": 55, "art": "art/horde-rubaka-1.png" },
       { "atk": 14, "hp": 72, "art": "art/horde-rubaka-2.png" },
       { "atk": 19, "hp": 96, "art": "art/horde-rubaka-3.png" }
+    ]
+  },
+  {
+    "id": "horde-luchnik",
+    "faction": "horde",
+    "cls": "archer",
+    "name": "Орочий лучник",
+    "isBoss": false,
+    "levels": [
+      { "atk": 10, "hp": 44, "art": "art/horde-luchnik-1.png" },
+      { "atk": 13, "hp": 58, "art": "art/horde-luchnik-2.png" },
+      { "atk": 18, "hp": 76, "art": "art/horde-luchnik-3.png" }
     ]
   },
   {
@@ -108,27 +168,39 @@
     ]
   },
   {
-    "id": "beasts-klyk",
-    "faction": "beasts",
-    "cls": "warrior",
-    "name": "Клык",
-    "isBoss": false,
+    "id": "horde-vozhd",
+    "faction": "horde",
+    "cls": "boss",
+    "name": "Вождь кровной ярости",
+    "isBoss": true,
     "levels": [
-      { "atk": 10, "hp": 58, "art": "art/beasts-klyk-1.png" },
-      { "atk": 13, "hp": 76, "art": "art/beasts-klyk-2.png" },
-      { "atk": 18, "hp": 100, "art": "art/beasts-klyk-3.png" }
+      { "atk": 19, "hp": 115, "art": "art/horde-vozhd-1.png" },
+      { "atk": 25, "hp": 154, "art": "art/horde-vozhd-2.png" },
+      { "atk": 33, "hp": 204, "art": "art/horde-vozhd-3.png" }
     ]
   },
   {
-    "id": "beasts-skorpion",
-    "faction": "beasts",
-    "cls": "archer",
-    "name": "Скорпион-стрелок",
+    "id": "demon-klinok",
+    "faction": "demon",
+    "cls": "warrior",
+    "name": "Клинок бездны",
     "isBoss": false,
     "levels": [
-      { "atk": 11, "hp": 44, "art": "art/beasts-skorpion-1.png" },
-      { "atk": 14, "hp": 58, "art": "art/beasts-skorpion-2.png" },
-      { "atk": 19, "hp": 76, "art": "art/beasts-skorpion-3.png" }
+      { "atk": 12, "hp": 50, "art": "art/demon-klinok-1.png" },
+      { "atk": 16, "hp": 66, "art": "art/demon-klinok-2.png" },
+      { "atk": 21, "hp": 88, "art": "art/demon-klinok-3.png" }
+    ]
+  },
+  {
+    "id": "demon-iskra",
+    "faction": "demon",
+    "cls": "archer",
+    "name": "Искра бездны",
+    "isBoss": false,
+    "levels": [
+      { "atk": 13, "hp": 38, "art": "art/demon-iskra-1.png" },
+      { "atk": 17, "hp": 52, "art": "art/demon-iskra-2.png" },
+      { "atk": 22, "hp": 70, "art": "art/demon-iskra-3.png" }
     ]
   },
   {
@@ -156,87 +228,15 @@
     ]
   },
   {
-    "id": "bandits-lovkach",
-    "faction": "bandits",
-    "cls": "archer",
-    "name": "Ловкач",
-    "isBoss": false,
-    "levels": [
-      { "atk": 9, "hp": 40, "art": "art/bandits-lovkach-1.png" },
-      { "atk": 12, "hp": 54, "art": "art/bandits-lovkach-2.png" },
-      { "atk": 16, "hp": 72, "art": "art/bandits-lovkach-3.png" }
-    ]
-  },
-  {
-    "id": "light-arkhangel",
-    "faction": "light",
-    "cls": "warrior",
-    "name": "Архангел",
-    "isBoss": true,
-    "levels": [
-      { "atk": 18, "hp": 120, "art": "art/light-arkhangel-1.png" },
-      { "atk": 24, "hp": 160, "art": "art/light-arkhangel-2.png" },
-      { "atk": 32, "hp": 210, "art": "art/light-arkhangel-3.png" }
-    ]
-  },
-  {
-    "id": "darkness-vladyka",
-    "faction": "darkness",
-    "cls": "rider",
-    "name": "Владыка теней",
-    "isBoss": true,
-    "levels": [
-      { "atk": 17, "hp": 110, "art": "art/darkness-vladyka-1.png" },
-      { "atk": 23, "hp": 148, "art": "art/darkness-vladyka-2.png" },
-      { "atk": 31, "hp": 196, "art": "art/darkness-vladyka-3.png" }
-    ]
-  },
-  {
-    "id": "horde-vozhd",
-    "faction": "horde",
-    "cls": "warrior",
-    "name": "Вождь кровной ярости",
-    "isBoss": true,
-    "levels": [
-      { "atk": 19, "hp": 115, "art": "art/horde-vozhd-1.png" },
-      { "atk": 25, "hp": 154, "art": "art/horde-vozhd-2.png" },
-      { "atk": 33, "hp": 204, "art": "art/horde-vozhd-3.png" }
-    ]
-  },
-  {
-    "id": "beasts-matrijarkh",
-    "faction": "beasts",
-    "cls": "archer",
-    "name": "Львица-матриарх",
-    "isBoss": true,
-    "levels": [
-      { "atk": 18, "hp": 100, "art": "art/beasts-matrijarkh-1.png" },
-      { "atk": 24, "hp": 136, "art": "art/beasts-matrijarkh-2.png" },
-      { "atk": 32, "hp": 180, "art": "art/beasts-matrijarkh-3.png" }
-    ]
-  },
-  {
     "id": "demon-knyaz",
     "faction": "demon",
-    "cls": "mage",
+    "cls": "boss",
     "name": "Князь бездны",
     "isBoss": true,
     "levels": [
       { "atk": 20, "hp": 95, "art": "art/demon-knyaz-1.png" },
       { "atk": 27, "hp": 128, "art": "art/demon-knyaz-2.png" },
       { "atk": 36, "hp": 170, "art": "art/demon-knyaz-3.png" }
-    ]
-  },
-  {
-    "id": "bandits-korol",
-    "faction": "bandits",
-    "cls": "rider",
-    "name": "Король дорог",
-    "isBoss": true,
-    "levels": [
-      { "atk": 17, "hp": 100, "art": "art/bandits-korol-1.png" },
-      { "atk": 23, "hp": 136, "art": "art/bandits-korol-2.png" },
-      { "atk": 31, "hp": 180, "art": "art/bandits-korol-3.png" }
     ]
   }
 ]

@@ -1,15 +1,8 @@
-export const FACTIONS = [
-  'light',
-  'darkness',
-  'horde',
-  'beasts',
-  'demon',
-  'bandits',
-] as const
+export const FACTIONS = ['light', 'darkness', 'horde', 'demon'] as const
 
 export type Faction = (typeof FACTIONS)[number]
 
-export const COMBAT_CLASSES = ['warrior', 'archer', 'mage', 'rider'] as const
+export const COMBAT_CLASSES = ['warrior', 'archer', 'mage', 'rider', 'boss'] as const
 
 export type CombatClass = (typeof COMBAT_CLASSES)[number]
 

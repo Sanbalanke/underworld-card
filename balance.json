@@ -1,18 +1,17 @@
 {
   "combat": { "tickMs": 800, "tieBreak": "enemyDiesFirst", "defaultSeed": 42 },
   "matrix": {
-    "warrior": { "warrior": 1.0, "archer": 0.8, "mage": 1.0, "rider": 1.2 },
-    "archer":  { "warrior": 0.8, "archer": 1.0, "mage": 1.2, "rider": 1.0 },
-    "mage":    { "warrior": 1.2, "archer": 1.0, "mage": 1.0, "rider": 0.8 },
-    "rider":   { "warrior": 1.0, "archer": 1.2, "mage": 0.8, "rider": 1.0 }
+    "warrior": { "warrior": 1.0, "archer": 0.8, "mage": 1.0, "rider": 1.2, "boss": 0.75 },
+    "archer":  { "warrior": 0.8, "archer": 1.0, "mage": 1.2, "rider": 1.0, "boss": 0.75 },
+    "mage":    { "warrior": 1.2, "archer": 1.0, "mage": 1.0, "rider": 0.8, "boss": 0.75 },
+    "rider":   { "warrior": 1.0, "archer": 1.2, "mage": 0.8, "rider": 1.0, "boss": 0.75 },
+    "boss":    { "warrior": 1.0, "archer": 1.0, "mage": 1.0, "rider": 1.0, "boss": 1.0 }
   },
   "traits": {
     "light":    { "type": "suppressEnemyTrait" },
     "darkness": { "type": "revive", "hpPercent": 50, "perCombat": 1 },
     "horde":    { "type": "berserk", "atkPerMissingStep": 1, "missingStepPercent": 10, "dynamicPerTick": true },
-    "demon":    { "type": "steal", "hpPercent": 10, "atk": 1, "enemyAtkFloor": 1, "oncePerRun": true, "cancelledBy": ["death", "demonMirror"] },
-    "bandits":  { "type": "evade", "chance": 0.15 },
-    "beasts":   { "type": "crit", "chance": 0.15, "multiplier": 1.65 }
+    "demon":    { "type": "steal", "hpPercent": 10, "atk": 1, "enemyAtkFloor": 1, "oncePerRun": true, "cancelledBy": ["death", "demonMirror"] }
   },
   "traitActivation": {
     "playerRequiresBossBanner": true,

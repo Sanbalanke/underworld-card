@@ -46,24 +46,11 @@ export interface StealTrait {
   cancelledBy: string[]
 }
 
-export interface EvadeTrait {
-  type: string
-  chance: number
-}
-
-export interface CritTrait {
-  type: string
-  chance: number
-  multiplier: number
-}
-
 export interface TraitConfigs {
   light: SuppressTrait
   darkness: ReviveTrait
   horde: BerserkTrait
   demon: StealTrait
-  bandits: EvadeTrait
-  beasts: CritTrait
 }
 
 export type TraitConfig = TraitConfigs[Faction]

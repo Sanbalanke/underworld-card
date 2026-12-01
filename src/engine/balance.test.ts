@@ -49,22 +49,20 @@ describe('balance config', () => {
     }
   })
 
-  it('defines exactly the six faction traits', () => {
+  it('defines exactly the four faction traits', () => {
     expect(Object.keys(balance.traits).sort()).toEqual([...FACTIONS].sort())
     expect(balance.traits.light.type).toBe('suppressEnemyTrait')
     expect(balance.traits.darkness.type).toBe('revive')
     expect(balance.traits.horde.type).toBe('berserk')
     expect(balance.traits.demon.type).toBe('steal')
-    expect(balance.traits.bandits.type).toBe('evade')
-    expect(balance.traits.beasts.type).toBe('crit')
   })
 
-  it('keeps every chance inside (0, 1)', () => {
-    expect(balance.traits.bandits.chance).toBeGreaterThan(0)
-    expect(balance.traits.bandits.chance).toBeLessThan(1)
-    expect(balance.traits.beasts.chance).toBeGreaterThan(0)
-    expect(balance.traits.beasts.chance).toBeLessThan(1)
-    expect(balance.traits.beasts.multiplier).toBeGreaterThan(1)
+  it('keeps trait percentages within sane bounds', () => {
+    expect(balance.traits.darkness.hpPercent).toBeGreaterThan(0)
+    expect(balance.traits.darkness.hpPercent).toBeLessThanOrEqual(100)
+    expect(balance.traits.demon.hpPercent).toBeGreaterThan(0)
+    expect(balance.traits.horde.missingStepPercent).toBeGreaterThan(0)
+    expect(balance.traits.horde.missingStepPercent).toBeLessThanOrEqual(100)
   })
 
   it('uses only known cancel reasons for demon steal', () => {
