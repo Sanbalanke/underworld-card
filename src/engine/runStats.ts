@@ -1,0 +1,66 @@
+import type { Combatant, CombatState, Side } from './combat.ts'
+
+export interface RunCard extends Combatant {
+  isBoss: boolean
+}
+
+export interface RunCardStats {
+  cardId: string
+  fights: number
+  damageDealt: number
+  effectiveDamage: number
+  damageTaken: number
+  died: boolean
+}
+
+export function createCardStats(cardId: string): RunCardStats {
+  return {
+    cardId,
+    fights: 0,
+    damageDealt: 0,
+    effectiveDamage: 0,
+    damageTaken: 0,
+    died: false,
+  }
+}
+
+export function freshCombatant(card: RunCard): Combatant {
+  return {
+    cardId: card.cardId,
+    faction: card.faction,
+    cls: card.cls,
+    atk: card.atk,
+    maxHp: card.maxHp,
+    hp: card.maxHp,
+  }
+}
+
+export function combatSideStats(
+  combat: CombatState,
+  side: Side,
+): { dealt: number; effective: number; taken: number } {
+  return side === 'player' ? combat.stats.player : combat.stats.enemy
+}
+
+/** Accumulates one duel into per-card stats. `died` marks a lost duel. */
+export function applyCombatToStats(
+  stats: RunCardStats,
+  combat: CombatState,
+  side: Side,
+  died: boolean,
+): void {
+  const own = combatSideStats(combat, side)
+  stats.fights += 1
+  stats.damageDealt += own.dealt
+  stats.effectiveDamage += own.effective
+  stats.damageTaken += own.taken
+  if (died) stats.died = true
+}
+
+export function mergeStats(target: RunCardStats, source: RunCardStats): void {
+  target.fights += source.fights
+  target.damageDealt += source.damageDealt
+  target.effectiveDamage += source.effectiveDamage
+  target.damageTaken += source.damageTaken
+  if (source.died) target.died = true
+}
