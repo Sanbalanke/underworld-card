@@ -1,0 +1,62 @@
+{
+  "combat": { "tickMs": 800, "tieBreak": "enemyDiesFirst", "defaultSeed": 42 },
+  "matrix": {
+    "warrior": { "warrior": 1.0, "archer": 0.8, "mage": 1.0, "rider": 1.2 },
+    "archer":  { "warrior": 0.8, "archer": 1.0, "mage": 1.2, "rider": 1.0 },
+    "mage":    { "warrior": 1.2, "archer": 1.0, "mage": 1.0, "rider": 0.8 },
+    "rider":   { "warrior": 1.0, "archer": 1.2, "mage": 0.8, "rider": 1.0 }
+  },
+  "traits": {
+    "light":    { "type": "suppressEnemyTrait" },
+    "darkness": { "type": "revive", "hpPercent": 50, "perCombat": 1 },
+    "horde":    { "type": "berserk", "atkPerMissingStep": 1, "missingStepPercent": 10, "dynamicPerTick": true },
+    "demon":    { "type": "steal", "hpPercent": 10, "atk": 1, "enemyAtkFloor": 1, "oncePerRun": true, "cancelledBy": ["death", "demonMirror"] },
+    "bandits":  { "type": "evade", "chance": 0.15 },
+    "beasts":   { "type": "crit", "chance": 0.15, "multiplier": 1.65 }
+  },
+  "traitActivation": {
+    "playerRequiresBossBanner": true,
+    "enemyAlwaysActiveInDungeon": true,
+    "tournamentAllTraitsOff": true
+  },
+  "xp": {
+    "ratePerDamage": 0.1,
+    "thresholds": [40, 90],
+    "floorAtCurrentLevel": true,
+    "bossSurvivorsBonus": 10,
+    "clearDeathPenalty": -4,
+    "failPenalty": -7
+  },
+  "artifacts": {
+    "vitality":     { "maxHpPercent": 15 },
+    "sharpening":   { "atk": 2 },
+    "regeneration": { "healAfterRoundPercent": 20 },
+    "thorns":       { "reflectPercent": 10 }
+  },
+  "economy": {
+    "startGold": 300,
+    "dungeonGoldPerRound": [3, 7],
+    "dungeonStoneAtRound9": 1,
+    "bossStoneBonus": 2,
+    "swapRandomCost": 50,
+    "swapFactionCost": 100,
+    "tournamentBetPerRound": 100,
+    "cardPriceRange": [150, 300],
+    "stoneCostLevel2": 1,
+    "stoneCostLevel3": 3
+  },
+  "tournament": {
+    "roundSizes": [1, 2, 3],
+    "borrowedLevelsByRound": [1, 2, 3],
+    "potPayout": "winAllThree",
+    "orderRandom": true,
+    "swapsPerRound": { "random": 1, "faction": 1 }
+  },
+  "dungeon": {
+    "rounds": 9,
+    "bossRound": 10,
+    "healInsideDungeon": false,
+    "evacuateAfterRound": 9,
+    "rotation": "benchedUntilAllOthersFought"
+  }
+}
