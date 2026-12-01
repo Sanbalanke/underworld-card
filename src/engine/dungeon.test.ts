@@ -106,6 +106,100 @@ describe('dungeon rounds', () => {
   })
 })
 
+describe('dungeon artifacts', () => {
+  it('bakes vitality and sharpening into the squad once', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 10, maxHp: 100 })], {
+      artifacts: ['vitality', 'sharpening'],
+    })
+
+    expect(state.cards[0]).toMatchObject({ atk: 12, maxHp: 115, hp: 115 })
+  })
+
+  it('does not stack pre-combat bonuses between rounds', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 1000, maxHp: 100 })], {
+      artifacts: ['vitality', 'sharpening'],
+    })
+    const easy = () => enemy({ atk: 1, maxHp: 1000, hp: 1000 })
+
+    playDungeonRound(state, 'a', easy())
+    playDungeonRound(state, 'a', easy())
+    playDungeonRound(state, 'a', easy())
+
+    expect(state.cards[0].maxHp).toBe(115)
+    expect(state.cards[0].atk).toBe(1002)
+  })
+
+  it('heals after a won round with regeneration', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 1000, maxHp: 100 })], {
+      artifacts: ['regeneration'],
+    })
+
+    const result = playDungeonRound(
+      state,
+      'a',
+      enemy({ atk: 40, maxHp: 1000, hp: 1000 }),
+    )
+
+    expect(result.hpAfter).toBe(80)
+    expect(result.healed).toBe(20)
+    expect(state.cards[0].hp).toBe(80)
+  })
+
+  it('combines vitality and regeneration', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 1000, maxHp: 100 })], {
+      artifacts: ['vitality', 'regeneration'],
+    })
+
+    const result = playDungeonRound(
+      state,
+      'a',
+      enemy({ atk: 40, maxHp: 1000, hp: 1000 }),
+    )
+
+    expect(state.cards[0].maxHp).toBe(115)
+    expect(result.hpAfter).toBe(98)
+    expect(result.healed).toBe(23)
+  })
+
+  it('applies thorns inside the round combat', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 50, maxHp: 100 })], {
+      artifacts: ['thorns'],
+    })
+
+    const result = playDungeonRound(
+      state,
+      'a',
+      enemy({ atk: 10, maxHp: 100, hp: 100 }),
+    )
+
+    expect(result.combat.player.hp).toBe(80)
+    expect(result.combat.enemy.hp).toBe(0)
+    expect(result.combat.events).toContainEqual({
+      type: 'thorns',
+      src: 'player',
+      dst: 'enemy',
+      dmg: 1,
+      eff: 1,
+    })
+  })
+
+  it('does not heal a card that died', () => {
+    const state = createDungeon([card({ cardId: 'a', atk: 5, maxHp: 20 })], {
+      artifacts: ['regeneration'],
+    })
+
+    const result = playDungeonRound(
+      state,
+      'a',
+      enemy({ atk: 1000, maxHp: 1000, hp: 1000 }),
+    )
+
+    expect(result.hpAfter).toBe(0)
+    expect(result.healed).toBe(0)
+    expect(state.eliminated).toContain('a')
+  })
+})
+
 describe('dungeon rotation', () => {
   it('returns a benched card only after every other card has fought', () => {
     const state = createDungeon([

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { applyPreCombat } from './artifacts.ts'
 import {
   createCombat,
   nextRandom,
@@ -216,6 +217,78 @@ describe('darkness trait', () => {
     expect(state.winner).toBe('player')
     expect(revivesOf(state)).toHaveLength(2)
     expect(deathsOf(state)).toHaveLength(2)
+  })
+})
+
+describe('thorns artifact', () => {
+  it('reflects damage back to the attacker', () => {
+    const state = createCombat(fighter({ atk: 10 }), fighter({ atk: 10 }), {
+      playerArtifacts: ['thorns'],
+    })
+    tick(state)
+
+    expect(state.player.hp).toBe(90)
+    expect(state.enemy.hp).toBe(89)
+    expect(state.events.filter((event) => event.type === 'thorns')).toEqual([
+      { type: 'thorns', src: 'player', dst: 'enemy', dmg: 1, eff: 1 },
+    ])
+    expect(state.stats.player.dealt).toBe(11)
+    expect(state.stats.player.effective).toBe(11)
+    expect(state.stats.enemy.taken).toBe(11)
+  })
+
+  it('reflects from both sides when both carry thorns', () => {
+    const state = createCombat(fighter({ atk: 10 }), fighter({ atk: 10 }), {
+      playerArtifacts: ['thorns'],
+      enemyArtifacts: ['thorns'],
+    })
+    tick(state)
+
+    expect(state.player.hp).toBe(89)
+    expect(state.enemy.hp).toBe(89)
+    expect(state.events.filter((event) => event.type === 'thorns')).toHaveLength(2)
+  })
+
+  it('reflects effective damage, never overkill', () => {
+    const state = createCombat(fighter({ atk: 1000, hp: 100 }), fighter({ atk: 0, hp: 25 }), {
+      enemyArtifacts: ['thorns'],
+    })
+    tick(state)
+
+    expect(hitsOf(state)[0].eff).toBe(25)
+    expect(state.player.hp).toBe(98)
+    expect(state.events).toContainEqual({
+      type: 'thorns',
+      src: 'enemy',
+      dst: 'player',
+      dmg: 2,
+      eff: 2,
+    })
+  })
+
+  it('emits no thorns event without the artifact', () => {
+    const state = createCombat(fighter(), fighter())
+    tick(state)
+    expect(state.events.some((event) => event.type === 'thorns')).toBe(false)
+  })
+
+  it('combines sharpening with enemy thorns', () => {
+    const sharpened = applyPreCombat(fighter({ atk: 19 }), ['sharpening'])
+    const state = createCombat(sharpened, fighter({ atk: 0, hp: 100 }), {
+      enemyArtifacts: ['thorns'],
+    })
+    tick(state)
+
+    expect(sharpened.atk).toBe(21)
+    expect(state.enemy.hp).toBe(79)
+    expect(state.player.hp).toBe(98)
+    expect(state.events).toContainEqual({
+      type: 'thorns',
+      src: 'enemy',
+      dst: 'player',
+      dmg: 2,
+      eff: 2,
+    })
   })
 })
 

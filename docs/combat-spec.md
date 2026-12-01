@@ -21,7 +21,7 @@
 - Урон = atk × matrix[класс атакующего][класс цели] × модификаторы (трейты, артефакты, крит).
 - Тай-брейк: оба умерли в один тик → враг мёртв первым, игрок выиграл дуэль.
 - Дуэль заканчивается смертью стороны (после применения воскрешения Тьмы).
-- События: combatStart, suppress, steal, hit{src,dst,dmg,eff,evade,crit}, revive, death, combatEnd{winner,stats}.
+- События: combatStart, suppress, steal, hit{src,dst,dmg,eff,evade,crit}, thorns{src,dst,dmg,eff}, revive, death, combatEnd{winner,stats}.
 
 ## 4. Матрица классов — см. balance.json::matrix (не модифицировать).
 

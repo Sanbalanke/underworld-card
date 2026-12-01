@@ -125,6 +125,73 @@ describe('relay rules', () => {
   })
 })
 
+describe('relay artifacts', () => {
+  it('applies vitality and sharpening once at relay start', () => {
+    const result = runRelay(
+      [card({ cardId: 'a1', atk: 1000 })],
+      [card({ cardId: 'b1', atk: 1, hp: 100 })],
+      { playerArtifacts: ['vitality', 'sharpening'] },
+    )
+
+    expect(result.duels[0].combat.player.maxHp).toBe(115)
+    expect(result.duels[0].combat.player.atk).toBe(1002)
+  })
+
+  it('keeps the vitality bonus across duels', () => {
+    const result = runRelay(
+      [card({ cardId: 'a1', atk: 1000 })],
+      [
+        card({ cardId: 'b1', atk: 10, hp: 100 }),
+        card({ cardId: 'b2', atk: 10, hp: 100 }),
+      ],
+      { playerArtifacts: ['vitality'] },
+    )
+
+    expect(result.duels[0].combat.player.maxHp).toBe(115)
+    expect(result.duels[1].playerEntryHp).toBe(105)
+  })
+
+  it('applies thorns inside relay duels', () => {
+    const result = runRelay(
+      [card({ cardId: 'a1', atk: 50 })],
+      [card({ cardId: 'b1', atk: 10, hp: 100 })],
+      { playerArtifacts: ['thorns'] },
+    )
+
+    expect(result.duels[0].combat.player.hp).toBe(80)
+    expect(result.duels[0].combat.events).toContainEqual({
+      type: 'thorns',
+      src: 'player',
+      dst: 'enemy',
+      dmg: 1,
+      eff: 1,
+    })
+  })
+
+  it('does not apply player artifacts to the enemy side', () => {
+    const result = runRelay(
+      [card({ cardId: 'a1', atk: 10 })],
+      [card({ cardId: 'b1', atk: 10, hp: 100 })],
+      { playerArtifacts: ['sharpening'] },
+    )
+
+    expect(result.duels[0].combat.player.atk).toBe(12)
+    expect(result.duels[0].combat.enemy.atk).toBe(10)
+  })
+
+  it('passes artifacts through tournament rounds', () => {
+    const tournament = createTournament()
+    playTournamentRound(
+      tournament,
+      [card({ cardId: 'p1', atk: 1000 })],
+      [card({ cardId: 'e1', atk: 1, hp: 10 })],
+      { playerArtifacts: ['vitality'] },
+    )
+
+    expect(tournament.results[0].relay.duels[0].combat.player.maxHp).toBe(115)
+  })
+})
+
 describe('tournament rounds', () => {
   const strong = (id: string) => card({ cardId: id, atk: 1000, maxHp: 100 })
   const weak = (id: string) => card({ cardId: id, atk: 1, maxHp: 10, hp: 10 })

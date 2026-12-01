@@ -1,3 +1,4 @@
+import { reflectDamage, type ArtifactLoadout } from './artifacts.ts'
 import { balance } from './balance.ts'
 import { multiplier } from './matrix.ts'
 import { percentOf, percentRatio } from './percent.ts'
@@ -34,14 +35,22 @@ export type CombatEvent =
       evade: boolean
       crit: boolean
     }
+  | { type: 'thorns'; src: Side; dst: Side; dmg: number; eff: number }
   | { type: 'revive'; side: Side; hp: number }
   | { type: 'death'; side: Side }
   | { type: 'combatEnd'; winner: Side; stats: Record<Side, CombatStats> }
 
+/**
+ * Vitality and sharpening are pre-combat effects: the run layer must apply them
+ * with `applyPreCombat` before building the combat. The engine only needs the
+ * loadout for thorns, which act inside the tick loop.
+ */
 export interface CombatOptions {
   seed?: number
   playerTraits?: Faction[]
   enemyTraits?: Faction[]
+  playerArtifacts?: ArtifactLoadout
+  enemyArtifacts?: ArtifactLoadout
 }
 
 export interface CombatState {
@@ -51,6 +60,7 @@ export interface CombatState {
   player: Combatant
   enemy: Combatant
   traits: Record<Side, Faction[]>
+  artifacts: Record<Side, ArtifactLoadout>
   revived: Record<Side, boolean>
   dead: Record<Side, boolean>
   stats: Record<Side, CombatStats>
@@ -195,6 +205,10 @@ export function createCombat(
       player: dedupe(options.playerTraits ?? []),
       enemy: dedupe(options.enemyTraits ?? []),
     },
+    artifacts: {
+      player: options.playerArtifacts ?? [],
+      enemy: options.enemyArtifacts ?? [],
+    },
     revived: { player: false, enemy: false },
     dead: { player: false, enemy: false },
     stats: {
@@ -251,6 +265,40 @@ export function tick(state: CombatState): void {
     evade: false,
     crit: false,
   })
+
+  const playerReflect = reflectDamage(playerEffective, state.artifacts.enemy)
+  const enemyReflect = reflectDamage(enemyEffective, state.artifacts.player)
+  const playerReflectEff = Math.min(playerReflect, Math.max(state.player.hp, 0))
+  const enemyReflectEff = Math.min(enemyReflect, Math.max(state.enemy.hp, 0))
+
+  state.player.hp -= playerReflectEff
+  state.enemy.hp -= enemyReflectEff
+
+  if (playerReflect > 0) {
+    state.stats.enemy.dealt += playerReflect
+    state.stats.enemy.effective += playerReflectEff
+    state.stats.player.taken += playerReflectEff
+    state.events.push({
+      type: 'thorns',
+      src: 'enemy',
+      dst: 'player',
+      dmg: playerReflect,
+      eff: playerReflectEff,
+    })
+  }
+
+  if (enemyReflect > 0) {
+    state.stats.player.dealt += enemyReflect
+    state.stats.player.effective += enemyReflectEff
+    state.stats.enemy.taken += enemyReflectEff
+    state.events.push({
+      type: 'thorns',
+      src: 'player',
+      dst: 'enemy',
+      dmg: enemyReflect,
+      eff: enemyReflectEff,
+    })
+  }
 
   resolveDeaths(state)
 }

@@ -1,3 +1,4 @@
+import { applyPreCombat, type ArtifactLoadout } from './artifacts.ts'
 import { balance } from './balance.ts'
 import { runCombat, type CombatState, type Side } from './combat.ts'
 import {
@@ -24,17 +25,37 @@ export interface RelayResult {
   stats: Record<string, RunCardStats>
 }
 
+export interface RelayOptions {
+  seed?: number
+  playerArtifacts?: ArtifactLoadout
+  enemyArtifacts?: ArtifactLoadout
+}
+
 /**
  * Tournament relay: the winner stays on the field with the remaining HP,
- * the loser is replaced by the next card at full HP. Traits are off.
+ * the loser is replaced by the next card at full HP. Traits are off, while
+ * artifacts are baked into each card once at relay start.
  */
-export function runRelay(playerCards: RunCard[], enemyCards: RunCard[], seed?: number): RelayResult {
+export function runRelay(
+  playerCards: RunCard[],
+  enemyCards: RunCard[],
+  options: RelayOptions = {},
+): RelayResult {
   if (playerCards.length === 0 || enemyCards.length === 0) {
     throw new Error('relay needs at least one card on each side')
   }
 
+  const playerArtifacts = options.playerArtifacts ?? []
+  const enemyArtifacts = options.enemyArtifacts ?? []
+  const players = playerCards.map((card) =>
+    applyPreCombat({ ...card, hp: card.maxHp }, playerArtifacts),
+  )
+  const enemies = enemyCards.map((card) =>
+    applyPreCombat({ ...card, hp: card.maxHp }, enemyArtifacts),
+  )
+
   const stats: Record<string, RunCardStats> = {}
-  for (const side of [playerCards, enemyCards]) {
+  for (const side of [players, enemies]) {
     for (const card of side) {
       stats[card.cardId] ??= createCardStats(card.cardId)
     }
@@ -47,14 +68,18 @@ export function runRelay(playerCards: RunCard[], enemyCards: RunCard[], seed?: n
   const duels: RelayDuelResult[] = []
   let playerIndex = 0
   let enemyIndex = 0
-  let player = freshCombatant(playerCards[playerIndex])
-  let enemy = freshCombatant(enemyCards[enemyIndex])
+  let player = freshCombatant(players[playerIndex])
+  let enemy = freshCombatant(enemies[enemyIndex])
 
   for (;;) {
     const playerEntryHp = player.hp
     const enemyEntryHp = enemy.hp
 
-    const combat = runCombat(player, enemy, { seed })
+    const combat = runCombat(player, enemy, {
+      seed: options.seed,
+      playerArtifacts,
+      enemyArtifacts,
+    })
     const winner: Side = combat.winner ?? 'enemy'
     // The tie-break can hand the duel to a player card that also died; such a
     // card still leaves the field instead of staying at 0 hp.
@@ -81,22 +106,22 @@ export function runRelay(playerCards: RunCard[], enemyCards: RunCard[], seed?: n
       if (!playerDied) player = { ...player, hp: combat.player.hp }
       else playerIndex += 1
 
-      if (enemyIndex >= enemyCards.length) {
+      if (enemyIndex >= enemies.length) {
         return { winner: 'player', duels, stats }
       }
-      if (playerDied && playerIndex >= playerCards.length) {
+      if (playerDied && playerIndex >= players.length) {
         return { winner: 'enemy', duels, stats }
       }
 
-      if (playerDied) player = freshCombatant(playerCards[playerIndex])
-      enemy = freshCombatant(enemyCards[enemyIndex])
+      if (playerDied) player = freshCombatant(players[playerIndex])
+      enemy = freshCombatant(enemies[enemyIndex])
     } else {
       enemy = { ...enemy, hp: combat.enemy.hp }
       playerIndex += 1
-      if (playerIndex >= playerCards.length) {
+      if (playerIndex >= players.length) {
         return { winner: 'enemy', duels, stats }
       }
-      player = freshCombatant(playerCards[playerIndex])
+      player = freshCombatant(players[playerIndex])
     }
   }
 }
@@ -126,6 +151,7 @@ export function playTournamentRound(
   state: TournamentState,
   playerCards: RunCard[],
   enemyCards: RunCard[],
+  options: RelayOptions = {},
 ): TournamentRoundResult {
   if (state.finished) throw new Error('tournament is already finished')
 
@@ -138,7 +164,7 @@ export function playTournamentRound(
   const result: TournamentRoundResult = {
     round: state.roundIndex + 1,
     size,
-    relay: runRelay(playerCards, enemyCards),
+    relay: runRelay(playerCards, enemyCards, options),
   }
   state.results.push(result)
 

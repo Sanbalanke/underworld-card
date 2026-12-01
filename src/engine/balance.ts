@@ -70,18 +70,27 @@ export interface XpConfig {
   failPenalty: number
 }
 
-export interface ArtifactConfig {
-  maxHpPercent?: number
-  atk?: number
-  healAfterRoundPercent?: number
-  reflectPercent?: number
+export interface VitalityArtifactConfig {
+  maxHpPercent: number
+}
+
+export interface SharpeningArtifactConfig {
+  atk: number
+}
+
+export interface RegenerationArtifactConfig {
+  healAfterRoundPercent: number
+}
+
+export interface ThornsArtifactConfig {
+  reflectPercent: number
 }
 
 export interface ArtifactsConfig {
-  vitality: ArtifactConfig
-  sharpening: ArtifactConfig
-  regeneration: ArtifactConfig
-  thorns: ArtifactConfig
+  vitality: VitalityArtifactConfig
+  sharpening: SharpeningArtifactConfig
+  regeneration: RegenerationArtifactConfig
+  thorns: ThornsArtifactConfig
 }
 
 export interface EconomyConfig {

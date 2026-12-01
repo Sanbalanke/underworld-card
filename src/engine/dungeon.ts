@@ -1,3 +1,8 @@
+import {
+  applyPostRound,
+  applyPreCombat,
+  type ArtifactLoadout,
+} from './artifacts.ts'
 import { balance } from './balance.ts'
 import { runCombat, type Combatant, type CombatState, type Side } from './combat.ts'
 import {
@@ -38,17 +43,20 @@ export interface DungeonRoundResult {
   winner: Side
   hpBefore: number
   hpAfter: number
+  healed: number
   stats: RunCardStats
   combat: CombatState
 }
 
 export interface DungeonOptions {
   seed?: number
+  artifacts?: ArtifactLoadout
 }
 
 export interface DungeonState {
   seed: number
   round: number
+  artifacts: ArtifactLoadout
   cards: RunCard[]
   activeCardId: string | null
   eliminated: string[]
@@ -61,10 +69,12 @@ export interface DungeonState {
 export function createDungeon(cards: RunCard[], options: DungeonOptions = {}): DungeonState {
   if (cards.length === 0) throw new Error('dungeon squad must not be empty')
 
+  const artifacts = options.artifacts ?? []
   const ids = new Set<string>()
   const state: DungeonState = {
     seed: options.seed ?? balance.combat.defaultSeed,
     round: 1,
+    artifacts,
     cards: [],
     activeCardId: null,
     eliminated: [],
@@ -77,7 +87,9 @@ export function createDungeon(cards: RunCard[], options: DungeonOptions = {}): D
   for (const card of cards) {
     if (ids.has(card.cardId)) throw new Error(`duplicate card id: ${card.cardId}`)
     ids.add(card.cardId)
-    state.cards.push({ ...card, hp: card.maxHp })
+    // Artifact stats are baked in once when the squad enters the run, so they
+    // never stack between rounds.
+    state.cards.push(applyPreCombat({ ...card, hp: card.maxHp }, artifacts))
     state.rotation[card.cardId] = { lastFoughtRound: null, benchedAtRound: null }
     state.stats[card.cardId] = createCardStats(card.cardId)
   }
@@ -187,6 +199,7 @@ export function playDungeonRound(
     seed: state.seed,
     playerTraits: bannerTraits(state),
     enemyTraits: [enemy.faction],
+    playerArtifacts: state.artifacts,
   })
 
   const winner: Side = combat.winner ?? 'enemy'
@@ -198,13 +211,15 @@ export function playDungeonRound(
   applyCombatToStats(roundStats, combat, 'player', cardDied)
   mergeStats(state.stats[cardId]!, roundStats)
 
+  let healed = 0
   if (cardDied) {
     card.hp = 0
     state.eliminated.push(cardId)
     state.activeCardId = null
   } else {
-    card.hp = combat.player.hp
+    card.hp = Math.min(combat.player.hp, card.maxHp)
     state.activeCardId = cardId
+    healed = applyPostRound(card, state.artifacts)
   }
 
   const result: DungeonRoundResult = {
@@ -214,6 +229,7 @@ export function playDungeonRound(
     winner,
     hpBefore,
     hpAfter: card.hp,
+    healed,
     stats: roundStats,
     combat,
   }
