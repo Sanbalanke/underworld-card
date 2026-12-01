@@ -1,0 +1,146 @@
+import rawBalance from '../../balance.json'
+import type { CombatClass, Faction } from './types.ts'
+
+export const TIE_BREAKS = ['enemyDiesFirst'] as const
+export const POT_PAYOUTS = ['winAllThree'] as const
+export const ROTATIONS = ['benchedUntilAllOthersFought'] as const
+export const CANCELLED_BY = ['death', 'demonMirror'] as const
+
+export type TieBreak = (typeof TIE_BREAKS)[number]
+export type PotPayout = (typeof POT_PAYOUTS)[number]
+export type Rotation = (typeof ROTATIONS)[number]
+export type CancelReason = (typeof CANCELLED_BY)[number]
+
+export interface CombatConfig {
+  tickMs: number
+  tieBreak: string
+  defaultSeed: number
+}
+
+export type MatrixRow = Record<CombatClass, number>
+export type Matrix = Record<CombatClass, MatrixRow>
+
+export interface SuppressTrait {
+  type: string
+}
+
+export interface ReviveTrait {
+  type: string
+  hpPercent: number
+  perCombat: number
+}
+
+export interface BerserkTrait {
+  type: string
+  atkPerMissingStep: number
+  missingStepPercent: number
+  dynamicPerTick: boolean
+}
+
+export interface StealTrait {
+  type: string
+  hpPercent: number
+  atk: number
+  enemyAtkFloor: number
+  oncePerRun: boolean
+  cancelledBy: string[]
+}
+
+export interface EvadeTrait {
+  type: string
+  chance: number
+}
+
+export interface CritTrait {
+  type: string
+  chance: number
+  multiplier: number
+}
+
+export interface TraitConfigs {
+  light: SuppressTrait
+  darkness: ReviveTrait
+  horde: BerserkTrait
+  demon: StealTrait
+  bandits: EvadeTrait
+  beasts: CritTrait
+}
+
+export type TraitConfig = TraitConfigs[Faction]
+
+export interface TraitActivationConfig {
+  playerRequiresBossBanner: boolean
+  enemyAlwaysActiveInDungeon: boolean
+  tournamentAllTraitsOff: boolean
+}
+
+export interface XpConfig {
+  ratePerDamage: number
+  thresholds: number[]
+  floorAtCurrentLevel: boolean
+  bossSurvivorsBonus: number
+  clearDeathPenalty: number
+  failPenalty: number
+}
+
+export interface ArtifactConfig {
+  maxHpPercent?: number
+  atk?: number
+  healAfterRoundPercent?: number
+  reflectPercent?: number
+}
+
+export interface ArtifactsConfig {
+  vitality: ArtifactConfig
+  sharpening: ArtifactConfig
+  regeneration: ArtifactConfig
+  thorns: ArtifactConfig
+}
+
+export interface EconomyConfig {
+  startGold: number
+  dungeonGoldPerRound: number[]
+  dungeonStoneAtRound9: number
+  bossStoneBonus: number
+  swapRandomCost: number
+  swapFactionCost: number
+  tournamentBetPerRound: number
+  cardPriceRange: number[]
+  stoneCostLevel2: number
+  stoneCostLevel3: number
+}
+
+export interface TournamentConfig {
+  roundSizes: number[]
+  borrowedLevelsByRound: number[]
+  potPayout: string
+  orderRandom: boolean
+  swapsPerRound: Record<'random' | 'faction', number>
+}
+
+export interface DungeonConfig {
+  rounds: number
+  bossRound: number
+  healInsideDungeon: boolean
+  evacuateAfterRound: number
+  rotation: string
+}
+
+export interface Balance {
+  combat: CombatConfig
+  matrix: Matrix
+  traits: TraitConfigs
+  traitActivation: TraitActivationConfig
+  xp: XpConfig
+  artifacts: ArtifactsConfig
+  economy: EconomyConfig
+  tournament: TournamentConfig
+  dungeon: DungeonConfig
+}
+
+/** Single source of every game number. Compile-time checked against balance.json. */
+export const balance = rawBalance satisfies Balance
+
+export function loadBalance(): Balance {
+  return balance
+}
