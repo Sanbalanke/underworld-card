@@ -2,7 +2,6 @@ import Phaser from 'phaser'
 import { loadCards } from '../engine/cards.ts'
 import { MetaStore, type OwnedCard } from '../engine/meta.ts'
 import {
-  artForLevel,
   checkLevelUp,
   levelUp,
   unlockBosses,
@@ -28,12 +27,20 @@ const GAP_Y = 8
 const GRID_TOP = 112
 const GRID_LEFT = (GAME_WIDTH - (COLUMNS * CARD_WIDTH + (COLUMNS - 1) * GAP_X)) / 2
 
+const CARD_PADDING = 8
+const ART_GAP = 12
 const ART_WIDTH = 46
 const ART_HEIGHT = 80
-const BAR_WIDTH = 150
+const CONTENT_OFFSET_X = CARD_PADDING + ART_WIDTH + ART_GAP
+const CONTENT_WIDTH = CARD_WIDTH - CONTENT_OFFSET_X - CARD_PADDING
+const BAR_WIDTH = CONTENT_WIDTH
 const BAR_HEIGHT = 7
-const BUTTON_WIDTH = 150
+const BUTTON_WIDTH = CONTENT_WIDTH
 const BUTTON_HEIGHT = 20
+const BADGE_HEIGHT = 13
+const BADGE_Y = 28
+const CHAIN_ANGLE = 24
+const CHAIN_HEIGHT = 3
 
 interface CollectionEntry {
   card: Card
@@ -140,49 +147,44 @@ export class CollectionScene extends Phaser.Scene {
     }
 
     const owned = entry.owned
-    const art = artForLevel(entry.card, owned.level)
     const progress = xpProgress(owned, this.cards)
     const check = checkLevelUp(this.store.state, owned.cardId, this.cards)
 
-    const artX = x - CARD_WIDTH / 2 + ART_WIDTH / 2 + 8
+    const artX = x - CARD_WIDTH / 2 + CARD_PADDING + ART_WIDTH / 2
     this.add
       .rectangle(artX, y, ART_WIDTH, ART_HEIGHT, 0x0f0c18)
       .setStrokeStyle(1, color)
     this.add
-      .text(artX, y - 8, CLASS_GLYPHS[entry.card.cls], {
+      .text(artX, y - 12, CLASS_GLYPHS[entry.card.cls], {
         fontFamily: 'Arial, sans-serif',
         fontSize: '26px',
         color: css,
       })
       .setOrigin(0.5)
+
+    // Level badge sits at the bottom of the art tile, clear of the XP row in
+    // the right-hand column.
     this.add
-      .text(artX, y + 24, `ур. ${owned.level}`, {
+      .rectangle(artX, y + BADGE_Y, ART_WIDTH - 6, BADGE_HEIGHT, 0x0b0912, 0.9)
+      .setStrokeStyle(1, 0x2f2a44)
+    this.add
+      .text(artX, y + BADGE_Y, `ур. ${owned.level}`, {
         fontFamily: 'Arial, sans-serif',
         fontSize: '9px',
         color: '#cfc9e2',
       })
       .setOrigin(0.5)
-    if (art) {
-      this.add
-        .text(artX, y + 34, art.art.split('/').pop() ?? '', {
-          fontFamily: 'Consolas, monospace',
-          fontSize: '6px',
-          color: '#6f6888',
-        })
-        .setOrigin(0.5)
-        .setAlpha(0.8)
-    }
 
-    const contentX = x - CARD_WIDTH / 2 + ART_WIDTH + 20
-    this.add.text(contentX, y - CARD_HEIGHT / 2 + 10, entry.card.name, {
+    const contentX = x - CARD_WIDTH / 2 + CONTENT_OFFSET_X
+    this.add.text(contentX, y - CARD_HEIGHT / 2 + CARD_PADDING, entry.card.name, {
       fontFamily: 'Georgia, serif',
       fontSize: '14px',
       color: '#f4efe8',
-      wordWrap: { width: CARD_WIDTH - ART_WIDTH - 30, useAdvancedWrap: true },
+      wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
     })
     this.add.text(
       contentX,
-      y - CARD_HEIGHT / 2 + 32,
+      y - 26,
       `${FACTION_LABELS[entry.card.faction]} · ${CLASS_LABELS[entry.card.cls]}`,
       {
         fontFamily: 'Arial, sans-serif',
@@ -191,7 +193,7 @@ export class CollectionScene extends Phaser.Scene {
       },
     )
 
-    const barY = y + 6
+    const barY = y - 2
     this.add
       .rectangle(contentX, barY, BAR_WIDTH, BAR_HEIGHT, 0x0b0912)
       .setOrigin(0, 0.5)
@@ -203,13 +205,13 @@ export class CollectionScene extends Phaser.Scene {
     const xpLabel = progress.atMaxLevel
       ? `XP ${progress.xp} · макс.`
       : `XP ${progress.xp} / ${progress.requiredXp}`
-    this.add.text(contentX, barY + 8, xpLabel, {
+    this.add.text(contentX, barY + 7, xpLabel, {
       fontFamily: 'Arial, sans-serif',
       fontSize: '9px',
       color: '#b9b1d0',
     })
 
-    const buttonY = y + CARD_HEIGHT / 2 - 16
+    const buttonY = y + CARD_HEIGHT / 2 - CARD_PADDING - BUTTON_HEIGHT / 2
     const buttonX = contentX + BUTTON_WIDTH / 2
     const button = this.add
       .rectangle(
@@ -251,7 +253,8 @@ export class CollectionScene extends Phaser.Scene {
 
   private buildLockedCard(card: Card, x: number, y: number, color: number): void {
     const css = colorToCss(color)
-    const artX = x - CARD_WIDTH / 2 + ART_WIDTH / 2 + 8
+    const artX = x - CARD_WIDTH / 2 + CARD_PADDING + ART_WIDTH / 2
+    const contentX = x - CARD_WIDTH / 2 + CONTENT_OFFSET_X
 
     this.add
       .rectangle(artX, y, ART_WIDTH, ART_HEIGHT, 0x0a0810)
@@ -263,31 +266,47 @@ export class CollectionScene extends Phaser.Scene {
         color: css,
       })
       .setOrigin(0.5)
-      .setAlpha(0.35)
+      .setAlpha(0.3)
 
-    const contentX = x - CARD_WIDTH / 2 + ART_WIDTH + 20
-    this.add.text(contentX, y - CARD_HEIGHT / 2 + 12, 'Закрытый босс', {
+    // Darken the text column so labels stay legible under the chains' glow.
+    this.add.rectangle(
+      contentX + CONTENT_WIDTH / 2,
+      y,
+      CONTENT_WIDTH,
+      CARD_HEIGHT - CARD_PADDING * 2,
+      0x07060d,
+      0.55,
+    )
+
+    this.add.text(contentX, y - CARD_HEIGHT / 2 + CARD_PADDING, 'Закрытый босс', {
       fontFamily: 'Georgia, serif',
       fontSize: '14px',
-      color: '#b9b1d0',
+      color: '#d6d0e6',
     })
-    this.add.text(contentX, y - CARD_HEIGHT / 2 + 34, FACTION_LABELS[card.faction], {
+    this.add.text(contentX, y - 26, FACTION_LABELS[card.faction], {
       fontFamily: 'Arial, sans-serif',
       fontSize: '10px',
       color: css,
     })
-    this.add.text(contentX, y + 24, 'Цепи не сняты', {
+    this.add.text(contentX, y - 2, 'Цепи не сняты', {
       fontFamily: 'Arial, sans-serif',
       fontSize: '10px',
-      color: '#8a83a3',
+      color: '#b9b1d0',
     })
 
-    this.add.rectangle(x, y, CARD_WIDTH, 4, 0x8a7fae).setAngle(24).setAlpha(0.8)
-    this.add.rectangle(x, y, CARD_WIDTH, 4, 0x8a7fae).setAngle(-24).setAlpha(0.8)
+    // Chains and lock stay inside the art tile and never cross the labels.
     this.add
-      .text(x, y, '🔒', {
+      .rectangle(artX, y, ART_WIDTH - 4, CHAIN_HEIGHT, 0x8a7fae)
+      .setAngle(CHAIN_ANGLE)
+      .setAlpha(0.85)
+    this.add
+      .rectangle(artX, y, ART_WIDTH - 4, CHAIN_HEIGHT, 0x8a7fae)
+      .setAngle(-CHAIN_ANGLE)
+      .setAlpha(0.85)
+    this.add
+      .text(artX, y, '🔒', {
         fontFamily: 'Arial, sans-serif',
-        fontSize: '24px',
+        fontSize: '20px',
         color: '#efe9ff',
       })
       .setOrigin(0.5)
