@@ -1,0 +1,518 @@
+import { ARTIFACT_IDS, type ArtifactId } from './artifacts.ts'
+import { balance } from './balance.ts'
+import type { Side } from './combat.ts'
+import type { DungeonState } from './dungeon.ts'
+import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './types.ts'
+
+export const SAVE_KEY = 'underworld-card-save-v1'
+export const SAVE_VERSION = 1
+
+/** One owned card in the collection. Level starts at 1, XP starts at 0. */
+export interface OwnedCard {
+  cardId: string
+  level: number
+  xp: number
+}
+
+/**
+ * Persisted snapshot of a run. The round is duplicated at the top level so a
+ * loader can verify that the snapshot really is the resolved dungeon state.
+ */
+export interface MetaRun {
+  kind: 'dungeon'
+  seed: number
+  round: number
+  dungeon: DungeonState
+}
+
+export interface MetaState {
+  version: number
+  gold: number
+  stones: number
+  owned: OwnedCard[]
+  unlockedBosses: string[]
+  squad: string[]
+  run: MetaRun | null
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem?(key: string): void
+}
+
+export interface LoadResult {
+  state: MetaState
+  warning: string | null
+}
+
+const memoryData = new Map<string, string>()
+
+const memoryStorage: StorageLike = {
+  getItem(key) {
+    return memoryData.get(key) ?? null
+  },
+  setItem(key, value) {
+    memoryData.set(key, value)
+  },
+  removeItem(key) {
+    memoryData.delete(key)
+  },
+}
+
+/**
+ * Browser storage when available. In a non-browser runtime (unit tests, SSR)
+ * an in-memory fallback keeps the API usable without touching global state.
+ */
+function defaultStorage(): StorageLike {
+  if (typeof window !== 'undefined') return window.localStorage
+
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  if (descriptor && 'value' in descriptor && descriptor.value) {
+    return descriptor.value as StorageLike
+  }
+
+  return memoryStorage
+}
+
+export function createNewGame(): MetaState {
+  return {
+    version: SAVE_VERSION,
+    gold: balance.economy.startGold,
+    stones: 0,
+    owned: [],
+    unlockedBosses: [],
+    squad: [],
+    run: null,
+  }
+}
+
+export function createMetaRun(dungeon: DungeonState): MetaRun {
+  return {
+    kind: 'dungeon',
+    seed: dungeon.seed,
+    round: dungeon.round,
+    dungeon,
+  }
+}
+
+export function saveGame(
+  state: MetaState,
+  storage: StorageLike = defaultStorage(),
+): void {
+  storage.setItem(SAVE_KEY, JSON.stringify(state))
+}
+
+export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
+  let raw: string | null
+
+  try {
+    raw = storage.getItem(SAVE_KEY)
+  } catch (error) {
+    return freshWithWarning(`Could not read save: ${messageOf(error)}`)
+  }
+
+  if (raw === null) {
+    return { state: createNewGame(), warning: null }
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    const error = validateMetaState(parsed)
+    if (error) {
+      return freshWithWarning(`Save is corrupted or incompatible (${error})`)
+    }
+    return { state: parsed as MetaState, warning: null }
+  } catch (error) {
+    return freshWithWarning(`Save is corrupted (${messageOf(error)})`)
+  }
+}
+
+function freshWithWarning(reason: string): LoadResult {
+  return {
+    state: createNewGame(),
+    warning: `${reason}. Starting a new game.`,
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Autosave facade for the meta layer. Every player decision goes through
+ * `decide`, and a resolved round is written through `recordRound` only after
+ * the engine has produced the post-round snapshot. A reload therefore always
+ * sees the last resolved round, never the pre-resolution state.
+ */
+export class MetaStore {
+  state: MetaState
+  readonly storage: StorageLike
+  readonly warning: string | null
+
+  constructor(
+    state: MetaState,
+    storage: StorageLike = defaultStorage(),
+    warning: string | null = null,
+  ) {
+    this.state = state
+    this.storage = storage
+    this.warning = warning
+  }
+
+  static load(storage: StorageLike = defaultStorage()): MetaStore {
+    const result = loadGame(storage)
+    return new MetaStore(result.state, storage, result.warning)
+  }
+
+  save(): void {
+    saveGame(this.state, this.storage)
+  }
+
+  decide(decision: (state: MetaState) => void): void {
+    decision(this.state)
+    this.save()
+  }
+
+  recordRound(run: MetaRun): void {
+    this.state.run = run
+    this.save()
+  }
+}
+
+export const save = saveGame
+export const load = loadGame
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return isNonNegativeNumber(value) && Number.isInteger(value)
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return isPositiveNumber(value) && Number.isInteger(value)
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean'
+}
+
+function isFaction(value: unknown): value is Faction {
+  return typeof value === 'string' && (FACTIONS as readonly string[]).includes(value)
+}
+
+function isCombatClass(value: unknown): value is CombatClass {
+  return typeof value === 'string' && (COMBAT_CLASSES as readonly string[]).includes(value)
+}
+
+function isArtifactId(value: unknown): value is ArtifactId {
+  return typeof value === 'string' && (ARTIFACT_IDS as readonly string[]).includes(value)
+}
+
+function isSide(value: unknown): value is Side {
+  return value === 'player' || value === 'enemy'
+}
+
+function validateStringArray(value: unknown, path: string): string | null {
+  if (!Array.isArray(value)) return `${path} must be an array`
+
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isNonEmptyString(value[index])) {
+      return `${path}[${index}] must be a non-empty string`
+    }
+  }
+
+  return null
+}
+
+function validateFactionArray(value: unknown, path: string): string | null {
+  if (!Array.isArray(value)) return `${path} must be an array`
+
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isFaction(value[index])) {
+      return `${path}[${index}] is not a known faction`
+    }
+  }
+
+  return null
+}
+
+function validateArtifactArray(value: unknown, path: string): string | null {
+  if (!Array.isArray(value)) return `${path} must be an array`
+
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isArtifactId(value[index])) {
+      return `${path}[${index}] is not a known artifact`
+    }
+  }
+
+  return null
+}
+
+function validateCombatant(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonEmptyString(value.cardId)) return `${path}.cardId must be a non-empty string`
+  if (!isFaction(value.faction)) return `${path}.faction is not a known faction`
+  if (!isCombatClass(value.cls)) return `${path}.cls is not a known class`
+  if (!isNonNegativeNumber(value.atk)) return `${path}.atk must be a non-negative number`
+  if (!isPositiveNumber(value.maxHp)) return `${path}.maxHp must be a positive number`
+  if (!isNonNegativeNumber(value.hp)) return `${path}.hp must be a non-negative number`
+  return null
+}
+
+function validateCombatStats(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonNegativeNumber(value.dealt)) return `${path}.dealt must be a non-negative number`
+  if (!isNonNegativeNumber(value.effective)) {
+    return `${path}.effective must be a non-negative number`
+  }
+  if (!isNonNegativeNumber(value.taken)) return `${path}.taken must be a non-negative number`
+  return null
+}
+
+function validateCombatState(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isFiniteNumber(value.seed)) return `${path}.seed must be a finite number`
+  if (!isFiniteNumber(value.rngSeed)) return `${path}.rngSeed must be a finite number`
+  if (!isNonNegativeInteger(value.tick)) return `${path}.tick must be a non-negative integer`
+
+  const player = validateCombatant(value.player, `${path}.player`)
+  if (player) return player
+  const enemy = validateCombatant(value.enemy, `${path}.enemy`)
+  if (enemy) return enemy
+
+  if (!isRecord(value.traits)) return `${path}.traits must be an object`
+  const playerTraits = validateFactionArray(value.traits.player, `${path}.traits.player`)
+  if (playerTraits) return playerTraits
+  const enemyTraits = validateFactionArray(value.traits.enemy, `${path}.traits.enemy`)
+  if (enemyTraits) return enemyTraits
+
+  if (!isRecord(value.artifacts)) return `${path}.artifacts must be an object`
+  const playerArtifacts = validateArtifactArray(
+    value.artifacts.player,
+    `${path}.artifacts.player`,
+  )
+  if (playerArtifacts) return playerArtifacts
+  const enemyArtifacts = validateArtifactArray(
+    value.artifacts.enemy,
+    `${path}.artifacts.enemy`,
+  )
+  if (enemyArtifacts) return enemyArtifacts
+
+  if (!isRecord(value.revived)) return `${path}.revived must be an object`
+  if (!isBoolean(value.revived.player)) return `${path}.revived.player must be a boolean`
+  if (!isBoolean(value.revived.enemy)) return `${path}.revived.enemy must be a boolean`
+
+  if (!isRecord(value.dead)) return `${path}.dead must be an object`
+  if (!isBoolean(value.dead.player)) return `${path}.dead.player must be a boolean`
+  if (!isBoolean(value.dead.enemy)) return `${path}.dead.enemy must be a boolean`
+
+  if (!isRecord(value.stats)) return `${path}.stats must be an object`
+  const playerStats = validateCombatStats(value.stats.player, `${path}.stats.player`)
+  if (playerStats) return playerStats
+  const enemyStats = validateCombatStats(value.stats.enemy, `${path}.stats.enemy`)
+  if (enemyStats) return enemyStats
+
+  if (!Array.isArray(value.events)) return `${path}.events must be an array`
+  for (let index = 0; index < value.events.length; index += 1) {
+    const event = value.events[index]
+    if (!isRecord(event) || !isNonEmptyString(event.type)) {
+      return `${path}.events[${index}] must have a type`
+    }
+  }
+
+  if (value.winner !== null && !isSide(value.winner)) {
+    return `${path}.winner must be null or a side`
+  }
+
+  return null
+}
+
+function validateRunCardStats(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonEmptyString(value.cardId)) return `${path}.cardId must be a non-empty string`
+  if (!isNonNegativeInteger(value.fights)) return `${path}.fights must be a non-negative integer`
+  if (!isNonNegativeNumber(value.damageDealt)) {
+    return `${path}.damageDealt must be a non-negative number`
+  }
+  if (!isNonNegativeNumber(value.effectiveDamage)) {
+    return `${path}.effectiveDamage must be a non-negative number`
+  }
+  if (!isNonNegativeNumber(value.damageTaken)) {
+    return `${path}.damageTaken must be a non-negative number`
+  }
+  if (!isBoolean(value.died)) return `${path}.died must be a boolean`
+  return null
+}
+
+function validateRotationEntry(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+
+  const lastFought = value.lastFoughtRound
+  if (lastFought !== null && !isPositiveInteger(lastFought)) {
+    return `${path}.lastFoughtRound must be null or a positive integer`
+  }
+
+  const benched = value.benchedAtRound
+  if (benched !== null && !isPositiveInteger(benched)) {
+    return `${path}.benchedAtRound must be null or a positive integer`
+  }
+
+  return null
+}
+
+function validateRunCard(value: unknown, path: string): string | null {
+  const combatant = validateCombatant(value, path)
+  if (combatant) return combatant
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isBoolean(value.isBoss)) return `${path}.isBoss must be a boolean`
+  return null
+}
+
+function validateDungeonRoundResult(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isPositiveInteger(value.round)) return `${path}.round must be a positive integer`
+  if (!isNonEmptyString(value.cardId)) return `${path}.cardId must be a non-empty string`
+  if (!isNonEmptyString(value.enemyCardId)) {
+    return `${path}.enemyCardId must be a non-empty string`
+  }
+  if (!isSide(value.winner)) return `${path}.winner must be a side`
+  if (!isNonNegativeNumber(value.hpBefore)) {
+    return `${path}.hpBefore must be a non-negative number`
+  }
+  if (!isNonNegativeNumber(value.hpAfter)) {
+    return `${path}.hpAfter must be a non-negative number`
+  }
+  if (!isNonNegativeNumber(value.healed)) {
+    return `${path}.healed must be a non-negative number`
+  }
+
+  const stats = validateRunCardStats(value.stats, `${path}.stats`)
+  if (stats) return stats
+
+  return validateCombatState(value.combat, `${path}.combat`)
+}
+
+function validateDungeonState(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isFiniteNumber(value.seed)) return `${path}.seed must be a finite number`
+  if (!isPositiveInteger(value.round)) return `${path}.round must be a positive integer`
+
+  const artifacts = validateArtifactArray(value.artifacts, `${path}.artifacts`)
+  if (artifacts) return artifacts
+
+  if (!Array.isArray(value.cards) || value.cards.length === 0) {
+    return `${path}.cards must be a non-empty array`
+  }
+  for (let index = 0; index < value.cards.length; index += 1) {
+    const card = validateRunCard(value.cards[index], `${path}.cards[${index}]`)
+    if (card) return card
+  }
+
+  if (value.activeCardId !== null && !isNonEmptyString(value.activeCardId)) {
+    return `${path}.activeCardId must be null or a non-empty string`
+  }
+
+  const eliminated = validateStringArray(value.eliminated, `${path}.eliminated`)
+  if (eliminated) return eliminated
+
+  if (!isRecord(value.rotation)) return `${path}.rotation must be an object`
+  for (const [cardId, entry] of Object.entries(value.rotation)) {
+    const error = validateRotationEntry(entry, `${path}.rotation.${cardId}`)
+    if (error) return error
+  }
+
+  if (!isRecord(value.stats)) return `${path}.stats must be an object`
+  for (const [cardId, stats] of Object.entries(value.stats)) {
+    const error = validateRunCardStats(stats, `${path}.stats.${cardId}`)
+    if (error) return error
+  }
+
+  if (!Array.isArray(value.results)) return `${path}.results must be an array`
+  for (let index = 0; index < value.results.length; index += 1) {
+    const error = validateDungeonRoundResult(
+      value.results[index],
+      `${path}.results[${index}]`,
+    )
+    if (error) return error
+  }
+
+  if (!isBoolean(value.finished)) return `${path}.finished must be a boolean`
+
+  return null
+}
+
+function validateRun(value: unknown): string | null {
+  if (!isRecord(value)) return 'run must be an object'
+  if (value.kind !== 'dungeon') return 'run.kind must be dungeon'
+  if (!isFiniteNumber(value.seed)) return 'run.seed must be a finite number'
+  if (!isPositiveInteger(value.round)) return 'run.round must be a positive integer'
+
+  const dungeon = validateDungeonState(value.dungeon, 'run.dungeon')
+  if (dungeon) return dungeon
+  if (!isRecord(value.dungeon)) return 'run.dungeon must be an object'
+
+  if (value.dungeon.seed !== value.seed) return 'run.seed does not match the dungeon seed'
+  if (value.dungeon.round !== value.round) {
+    return 'run.round does not match the dungeon round'
+  }
+
+  return null
+}
+
+function validateOwned(value: unknown): string | null {
+  if (!Array.isArray(value)) return 'owned must be an array'
+
+  for (let index = 0; index < value.length; index += 1) {
+    const item = value[index]
+    const path = `owned[${index}]`
+    if (!isRecord(item)) return `${path} must be an object`
+    if (!isNonEmptyString(item.cardId)) return `${path}.cardId must be a non-empty string`
+    if (!isPositiveInteger(item.level)) return `${path}.level must be a positive integer`
+    if (!isNonNegativeNumber(item.xp)) return `${path}.xp must be a non-negative number`
+  }
+
+  return null
+}
+
+export function validateMetaState(value: unknown): string | null {
+  if (!isRecord(value)) return 'save must be an object'
+  if (value.version !== SAVE_VERSION) {
+    return `unsupported save version: ${String(value.version)}`
+  }
+  if (!isNonNegativeInteger(value.gold)) return 'gold must be a non-negative integer'
+  if (!isNonNegativeInteger(value.stones)) return 'stones must be a non-negative integer'
+
+  const owned = validateOwned(value.owned)
+  if (owned) return owned
+
+  const bosses = validateStringArray(value.unlockedBosses, 'unlockedBosses')
+  if (bosses) return bosses
+
+  const squad = validateStringArray(value.squad, 'squad')
+  if (squad) return squad
+
+  if (value.run !== null) {
+    return validateRun(value.run)
+  }
+
+  return null
+}
