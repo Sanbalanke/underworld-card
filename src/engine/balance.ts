@@ -70,6 +70,11 @@ export interface XpConfig {
   failPenalty: number
 }
 
+export interface ProgressionConfig {
+  bossUnlockMinLevel: number
+  bossUnlockCards: number
+}
+
 export interface VitalityArtifactConfig {
   maxHpPercent: number
 }
@@ -134,6 +139,7 @@ export interface Balance {
   traits: TraitConfigs
   traitActivation: TraitActivationConfig
   xp: XpConfig
+  progression: ProgressionConfig
   artifacts: ArtifactsConfig
   economy: EconomyConfig
   starter: StarterConfig

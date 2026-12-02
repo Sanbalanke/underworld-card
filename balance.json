@@ -26,6 +26,10 @@
     "clearDeathPenalty": -4,
     "failPenalty": -7
   },
+  "progression": {
+    "bossUnlockMinLevel": 2,
+    "bossUnlockCards": 2
+  },
   "artifacts": {
     "vitality":     { "maxHpPercent": 15 },
     "sharpening":   { "atk": 2 },
