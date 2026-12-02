@@ -19,7 +19,7 @@ export interface OwnedCard {
  * loader can verify that the snapshot really is the resolved dungeon state.
  */
 export interface MetaRun {
-  kind: 'dungeon'
+  kind: 'dungeon' | 'tournament'
   seed: number
   round: number
   dungeon: DungeonState
@@ -31,7 +31,7 @@ export interface MetaState {
   stones: number
   owned: OwnedCard[]
   unlockedBosses: string[]
-  squad: string[]
+  squad: (string | null)[]
   run: MetaRun | null
 }
 
@@ -80,16 +80,19 @@ export function createNewGame(): MetaState {
     version: SAVE_VERSION,
     gold: balance.economy.startGold,
     stones: 0,
-    owned: [],
+    owned: balance.starter.roster.map((cardId) => ({ cardId, level: 1, xp: 0 })),
     unlockedBosses: [],
-    squad: [],
+    squad: balance.starter.squad.map((cardId) => cardId),
     run: null,
   }
 }
 
-export function createMetaRun(dungeon: DungeonState): MetaRun {
+export function createMetaRun(
+  dungeon: DungeonState,
+  kind: MetaRun['kind'] = 'dungeon',
+): MetaRun {
   return {
-    kind: 'dungeon',
+    kind,
     seed: dungeon.seed,
     round: dungeon.round,
     dungeon,
@@ -462,7 +465,9 @@ function validateDungeonState(value: unknown, path: string): string | null {
 
 function validateRun(value: unknown): string | null {
   if (!isRecord(value)) return 'run must be an object'
-  if (value.kind !== 'dungeon') return 'run.kind must be dungeon'
+  if (value.kind !== 'dungeon' && value.kind !== 'tournament') {
+    return 'run.kind must be dungeon or tournament'
+  }
   if (!isFiniteNumber(value.seed)) return 'run.seed must be a finite number'
   if (!isPositiveInteger(value.round)) return 'run.round must be a positive integer'
 
@@ -481,13 +486,33 @@ function validateRun(value: unknown): string | null {
 function validateOwned(value: unknown): string | null {
   if (!Array.isArray(value)) return 'owned must be an array'
 
+  const seen = new Set<string>()
+
   for (let index = 0; index < value.length; index += 1) {
     const item = value[index]
     const path = `owned[${index}]`
     if (!isRecord(item)) return `${path} must be an object`
     if (!isNonEmptyString(item.cardId)) return `${path}.cardId must be a non-empty string`
+    if (seen.has(item.cardId)) return `${path}.cardId duplicates an owned card`
     if (!isPositiveInteger(item.level)) return `${path}.level must be a positive integer`
     if (!isNonNegativeNumber(item.xp)) return `${path}.xp must be a non-negative number`
+    seen.add(item.cardId)
+  }
+
+  return null
+}
+
+function validateSquad(value: unknown, owned: Set<string>): string | null {
+  if (!Array.isArray(value)) return 'squad must be an array'
+  if (value.length !== balance.starter.squad.length) {
+    return `squad must have ${balance.starter.squad.length} slots`
+  }
+
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index]
+    if (entry === null) continue
+    if (!isNonEmptyString(entry)) return `squad[${index}] must be a card id or null`
+    if (!owned.has(entry)) return `squad[${index}] references an unowned card`
   }
 
   return null
@@ -504,11 +529,14 @@ export function validateMetaState(value: unknown): string | null {
   const owned = validateOwned(value.owned)
   if (owned) return owned
 
+  const ownedIds = new Set(
+    (value.owned as Array<{ cardId: string }>).map((item) => item.cardId),
+  )
+  const squad = validateSquad(value.squad, ownedIds)
+  if (squad) return squad
+
   const bosses = validateStringArray(value.unlockedBosses, 'unlockedBosses')
   if (bosses) return bosses
-
-  const squad = validateStringArray(value.squad, 'squad')
-  if (squad) return squad
 
   if (value.run !== null) {
     return validateRun(value.run)

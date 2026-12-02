@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { balance } from './balance.ts'
+import { loadCards } from './cards.ts'
 import type { Combatant } from './combat.ts'
 import { createDungeon, playDungeonRound } from './dungeon.ts'
 import {
@@ -9,7 +11,6 @@ import {
   createNewGame,
   loadGame,
   saveGame,
-  type MetaState,
   type StorageLike,
 } from './meta.ts'
 import type { RunCard } from './runStats.ts'
@@ -61,15 +62,12 @@ function enemy(overrides: Partial<Combatant> = {}): Combatant {
 describe('meta save/load', () => {
   it('round-trips a meta state through the v1 save slot', () => {
     const storage = fakeStorage()
-    const state: MetaState = {
-      version: SAVE_VERSION,
-      gold: 123,
-      stones: 4,
-      owned: [{ cardId: 'a', level: 2, xp: 45 }],
-      unlockedBosses: ['boss'],
-      squad: ['a', 'a'],
-      run: null,
-    }
+    const state = createNewGame()
+    state.gold = 123
+    state.stones = 4
+    state.owned[0] = { ...state.owned[0], level: 2, xp: 45 }
+    state.unlockedBosses = [state.owned[0].cardId]
+    state.squad[1] = null
 
     saveGame(state, storage)
 
@@ -86,6 +84,61 @@ describe('meta save/load', () => {
 
     expect(loaded.warning).toBeNull()
     expect(loaded.state).toEqual(createNewGame())
+  })
+
+  it('creates the starter collection and a valid nine-slot squad', () => {
+    const state = createNewGame()
+    const cards = loadCards()
+    const byId = new Map(cards.map((card) => [card.id, card]))
+    const expectedPairs = [
+      'light:warrior',
+      'darkness:warrior',
+      'light:archer',
+      'horde:archer',
+      'darkness:mage',
+      'demon:mage',
+      'horde:rider',
+      'demon:rider',
+      'light:boss',
+    ]
+
+    expect(state.gold).toBe(balance.economy.startGold)
+    expect(state.stones).toBe(0)
+    expect(balance.starter.roster).toHaveLength(9)
+    expect(balance.starter.squad).toHaveLength(9)
+    expect(state.owned).toHaveLength(9)
+    expect(state.squad).toHaveLength(9)
+
+    for (const cardId of [...balance.starter.roster, ...balance.starter.squad]) {
+      expect(byId.has(cardId), cardId).toBe(true)
+    }
+
+    expect(state.owned.every((item) => item.level === 1 && item.xp === 0)).toBe(true)
+    expect(new Set(state.owned.map((item) => item.cardId)).size).toBe(state.owned.length)
+
+    expect(
+      state.owned.map((item) => {
+        const card = byId.get(item.cardId)!
+        return `${card.faction}:${card.cls}`
+      }),
+    ).toEqual(expectedPairs)
+
+    expect(state.squad.map((cardId) => byId.get(cardId!)?.cls)).toEqual([
+      'warrior',
+      'warrior',
+      'archer',
+      'archer',
+      'mage',
+      'mage',
+      'rider',
+      'rider',
+      'boss',
+    ])
+
+    const bossCard = byId.get(state.squad[8]!)!
+    expect(bossCard.isBoss).toBe(true)
+    expect(bossCard.faction).toBe('light')
+    expect(state.owned.filter((item) => byId.get(item.cardId)?.isBoss)).toHaveLength(1)
   })
 
   it('autosaves after every player decision', () => {
@@ -188,6 +241,39 @@ describe('meta corrupted saves', () => {
 
     expect(loaded.state).toEqual(createNewGame())
     expect(loaded.warning).toMatch(/unsupported save version/i)
+  })
+
+  it('rejects duplicate owned cards', () => {
+    const state = createNewGame()
+    state.owned.push({ ...state.owned[0] })
+    const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
+
+    const loaded = loadGame(storage)
+
+    expect(loaded.warning).toMatch(/duplicates an owned card/i)
+    expect(loaded.state).toEqual(createNewGame())
+  })
+
+  it('rejects a squad with the wrong number of slots', () => {
+    const state = createNewGame()
+    state.squad.pop()
+    const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
+
+    const loaded = loadGame(storage)
+
+    expect(loaded.warning).toMatch(/9 slots/i)
+    expect(loaded.state).toEqual(createNewGame())
+  })
+
+  it('rejects a squad that references an unowned card', () => {
+    const state = createNewGame()
+    state.squad[0] = 'not-owned'
+    const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
+
+    const loaded = loadGame(storage)
+
+    expect(loaded.warning).toMatch(/unowned card/i)
+    expect(loaded.state).toEqual(createNewGame())
   })
 
   it('rejects a run snapshot whose round does not match the dungeon', () => {

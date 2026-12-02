@@ -204,24 +204,34 @@ unlockedBosses[], squad, run|null }`; save/load в localStorage под ключ�
 
 **Что сделал агент.** Добавил `meta.ts` с `SAVE_KEY`, `SAVE_VERSION`,
 `MetaState`, `MetaRun`, `createNewGame`, `saveGame` / `loadGame` (алиасы
-`save` / `load`) и классом `MetaStore`. `createNewGame` берёт стартовое золото
-из `balance.economy.startGold`, камни — 0, коллекция/отряд/забег пустые.
-`MetaStore.decide` применяет решение и сразу сохраняет; `recordRound`
-записывает **пост-резолвный** снимок `DungeonState` через `createMetaRun`,
-поэтому релоад видит уже следующий раунд. `loadGame` валидирует версию, поля,
-коллекцию, отряд и полный снимок забега (карты, ротацию, статистику, результаты
-боёв); JSON-ошибка, неверная форма или чужая версия возвращают новую игру и
-строку `warning`. В Node без `localStorage` используется in-memory fallback,
-тесты передают фейковое хранилище явно. В `meta.ts` нет импортов Phaser и нет
+`save` / `load`) и классом `MetaStore`. `MetaStore.decide` применяет решение
+и сразу сохраняет; `recordRound` записывает **пост-резолвный** снимок
+`DungeonState` через `createMetaRun`, поэтому релоад видит уже следующий
+раунд. `loadGame` валидирует версию, поля, коллекцию, отряд и полный снимок
+забега (карты, ротацию, статистику, результаты боёв); JSON-ошибка, неверная
+форма, чужая версия или нарушение инвариантов возвращают новую игру и строку
+`warning`. В Node без `localStorage` используется in-memory fallback, тесты
+передают фейковое хранилище явно. В `meta.ts` нет импортов Phaser и нет
 игровых чисел, кроме allowlist `[0,1]`; числа забега остаются в `DungeonState`.
+
+По итогам подтверждения формы: `owned` — `OwnedCard { cardId, level, xp }`,
+уровень хранится отдельно от XP, `owned` уникален по `cardId`; `squad` —
+`(string | null)[]` длины 9 в порядке слотов 2W/2A/2M/2R/1B, `null` — пустой
+слот, дубли `cardId` разрешены (инстансы T-11); `MetaRun.kind` —
+`'dungeon' | 'tournament'`. Стартер вынесен в `balance.json::starter`
+(`roster` + `squad`, 9 id из `cards.json` по парам faction/class): 8 обычных
+карт и босс Света. `createNewGame` собирает из него `owned` (уровень 1, XP 0),
+`squad` в порядке слотов, берёт `gold` из `balance.economy.startGold` и
+ставит `stones: 0`.
 
 **Что проверил/изменил я.** Добавил `meta.test.ts`: roundtrip save/load,
 автосейв после решения, resume mid-run (раунд 2, HP перенесён), запись только
 после резолва (релоад не даёт переиграть раунд 1), битый JSON, неверная форма,
 несовместимая версия и несогласованный `run.round`/`dungeon.round` → fresh
-start с warning. `npm test` — 15 файлов, 207 тестов, зелёные; `npx tsc --noEmit`
-— чисто. Решения по неоднозначностям: `owned` — `{cardId, level, xp}`
-(под T-10/T-13), `squad` — `string[]` в порядке слотов (instanceId T-11
-считается из слота), `run` — `MetaRun` со снимком `DungeonState`, новая игра
-без стартовой коллекции. Если нужна другая форма `owned`/`squad`/`run` или
-стартовый набор карт — это правится в T-09 до перехода к T-10.
+start с warning. Отдельно проверены стартер (9 owned, 9 слотов, все id есть в
+`cards.json`, порядок классов 2W/2A/2M/2R/1B, один босс Света), уникальность
+`owned`, длина `squad` и ссылки только на owned-карты. `npm test` — 15 файлов,
+211 тестов, зелёные; `npx tsc --noEmit` — чисто. Осталось неоднозначным:
+`unlockedBosses` у новой игры оставлен пустым, хотя стартовый босс Света уже в
+`owned`; если он должен считаться «разблокированным» для UI, туда нужно
+добавить `light-arkhangel`.

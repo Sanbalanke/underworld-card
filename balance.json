@@ -44,6 +44,30 @@
     "stoneCostLevel2": 1,
     "stoneCostLevel3": 3
   },
+  "starter": {
+    "roster": [
+      "light-strazh",
+      "darkness-mechnik",
+      "light-luchnik",
+      "horde-luchnik",
+      "darkness-kultist",
+      "demon-bes",
+      "horde-nalyotchik",
+      "demon-gonchaya",
+      "light-arkhangel"
+    ],
+    "squad": [
+      "light-strazh",
+      "darkness-mechnik",
+      "light-luchnik",
+      "horde-luchnik",
+      "darkness-kultist",
+      "demon-bes",
+      "horde-nalyotchik",
+      "demon-gonchaya",
+      "light-arkhangel"
+    ]
+  },
   "tournament": {
     "roundSizes": [1, 2, 3],
     "borrowedLevelsByRound": [1, 2, 3],

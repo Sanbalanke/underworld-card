@@ -106,6 +106,11 @@ export interface EconomyConfig {
   stoneCostLevel3: number
 }
 
+export interface StarterConfig {
+  roster: string[]
+  squad: string[]
+}
+
 export interface TournamentConfig {
   roundSizes: number[]
   borrowedLevelsByRound: number[]
@@ -131,6 +136,7 @@ export interface Balance {
   xp: XpConfig
   artifacts: ArtifactsConfig
   economy: EconomyConfig
+  starter: StarterConfig
   tournament: TournamentConfig
   dungeon: DungeonConfig
 }
