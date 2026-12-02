@@ -1,57 +1,31 @@
 import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
-import {
-  createCombat,
-  tick,
-  type CombatState,
-  type Side,
-} from '../engine/combat.ts'
-import { createDemoFight, type DemoFighter } from './demoFight.ts'
+import { createCombat, tick, type CombatState, type Side } from '../engine/combat.ts'
+import { CardView, type CardVM } from './CardView.ts'
+import { createDemoFight } from './demoFight.ts'
 import { EventFeed } from './eventFeed.ts'
-import {
-  CLASS_GLYPHS,
-  CLASS_LABELS,
-  FACTION_COLORS,
-  FACTION_LABELS,
-  colorToCss,
-  hpRatio,
-  otherSpeed,
-  tickDelay,
-  type SideNames,
-  type Speed,
-} from './presentation.ts'
+import { L, VIEW } from './layout.ts'
+import { otherSpeed, tickDelay, type SideNames, type Speed } from './presentation.ts'
 import { summarizeCombat } from './results.ts'
 
-const GAME_WIDTH = 960
-const GAME_HEIGHT = 720
-
-const PANEL_WIDTH = 300
-const PANEL_HEIGHT = 250
-const PANEL_Y = 250
-
-const BAR_WIDTH = 240
-const BAR_HEIGHT = 22
-const BAR_Y = 352
-
+const CARD_SCALE = 1.1
+const CARD_W = L.cardW * CARD_SCALE
+const CARD_Y = L.headerH + L.margin * 2
+const SIDE_PAD = L.margin * 8
 const LOG_LIMIT = 8
+const LOG_HEIGHT = 260
+const LOG_Y = VIEW.H - 200
 const RESULT_DELAY_MS = 700
-
-interface PanelView {
-  hpFill: Phaser.GameObjects.Rectangle
-  hpText: Phaser.GameObjects.Text
-  statsText: Phaser.GameObjects.Text
-}
 
 /**
  * Combat presentation. The scene advances the engine clock and renders only
- * from `CombatState` (hp/stats) and newly appended events; it contains no
- * combat formulas of its own.
+ * from `CombatState`; it contains no combat formulas of its own.
  */
 export class CombatScene extends Phaser.Scene {
   private state!: CombatState
   private names!: SideNames
   private feed!: EventFeed
-  private panels!: Record<Side, PanelView>
+  private cards!: Record<Side, CardView>
   private logText!: Phaser.GameObjects.Text
   private speedLabel!: Phaser.GameObjects.Text
   private timer: Phaser.Time.TimerEvent | null = null
@@ -75,9 +49,9 @@ export class CombatScene extends Phaser.Scene {
     })
 
     this.buildHeader()
-    this.panels = {
-      player: this.buildPanel(230, demo.player),
-      enemy: this.buildPanel(730, demo.enemy),
+    this.cards = {
+      player: new CardView(this, SIDE_PAD, CARD_Y, this.vm('player'), CARD_SCALE),
+      enemy: new CardView(this, VIEW.W - SIDE_PAD - CARD_W, CARD_Y, this.vm('enemy'), CARD_SCALE),
     }
     this.buildLog()
 
@@ -87,125 +61,80 @@ export class CombatScene extends Phaser.Scene {
 
   private buildHeader(): void {
     this.add
-      .text(GAME_WIDTH / 2, 34, 'Underworld Card — бой', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '28px',
+      .text(VIEW.W / 2, L.margin, 'Underworld Card — бой', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
         color: '#efe9ff',
       })
       .setOrigin(0.5)
 
     this.add
-      .text(GAME_WIDTH / 2, 68, `${this.names.player} против ${this.names.enemy}`, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '16px',
+      .text(VIEW.W / 2, L.margin + 40, `${this.names.player} против ${this.names.enemy}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
         color: '#a79fc4',
       })
       .setOrigin(0.5)
 
+    const nav = this.add
+      .text(L.margin, L.margin, '→ Коллекция', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: '#4cc3ff',
+      })
+      .setInteractive({ useHandCursor: true })
+    nav.on('pointerdown', () => this.scene.start('collection'))
+
     const button = this.add
-      .rectangle(GAME_WIDTH - 110, 42, 180, 40, 0x2c2743)
+      .rectangle(VIEW.W - L.margin - 100, L.margin + 8, 200, 44, L.color.overlay)
       .setStrokeStyle(2, 0x7b6cf6)
       .setInteractive({ useHandCursor: true })
-
     this.speedLabel = this.add
-      .text(GAME_WIDTH - 110, 42, 'Скорость: 1x', {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '16px',
+      .text(VIEW.W - L.margin - 100, L.margin + 8, 'Скорость: 1x', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
         color: '#e4dcff',
       })
       .setOrigin(0.5)
-
     button.on('pointerdown', () => this.toggleSpeed())
-  }
-
-  private buildPanel(x: number, fighter: DemoFighter): PanelView {
-    const { combatant, name } = fighter
-    const color = FACTION_COLORS[combatant.faction]
-    const css = colorToCss(color)
-
-    this.add
-      .rectangle(x, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT, 0x1d1930)
-      .setStrokeStyle(3, color)
-    this.add.rectangle(
-      x,
-      PANEL_Y - PANEL_HEIGHT / 2 + 5,
-      PANEL_WIDTH - 6,
-      6,
-      color,
-    )
-
-    this.add
-      .text(x, 178, CLASS_GLYPHS[combatant.cls], {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '46px',
-        color: css,
-      })
-      .setOrigin(0.5)
-
-    this.add
-      .text(x, 218, name, {
-        fontFamily: 'Georgia, serif',
-        fontSize: '21px',
-        color: '#f4efe8',
-        align: 'center',
-        wordWrap: { width: PANEL_WIDTH - 40, useAdvancedWrap: true },
-      })
-      .setOrigin(0.5, 0)
-
-    this.add
-      .text(
-        x,
-        286,
-        `${FACTION_LABELS[combatant.faction]} · ${CLASS_LABELS[combatant.cls]}`,
-        { fontFamily: 'Arial, sans-serif', fontSize: '15px', color: css },
-      )
-      .setOrigin(0.5)
-
-    const statsText = this.add
-      .text(x, 312, '', {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '16px',
-        color: '#d8d2ea',
-      })
-      .setOrigin(0.5)
-
-    this.add
-      .rectangle(x, BAR_Y, BAR_WIDTH, BAR_HEIGHT, 0x0b0912)
-      .setStrokeStyle(1, 0x4a4266)
-
-    const hpFill = this.add
-      .rectangle(x - BAR_WIDTH / 2, BAR_Y, BAR_WIDTH, BAR_HEIGHT - 6, 0x5ac26f)
-      .setOrigin(0, 0.5)
-
-    const hpText = this.add
-      .text(x, BAR_Y, '', {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '14px',
-        color: '#ffffff',
-      })
-      .setOrigin(0.5)
-
-    return { hpFill, hpText, statsText }
   }
 
   private buildLog(): void {
     this.add
-      .rectangle(GAME_WIDTH / 2, 590, 880, 190, 0x17131f)
-      .setStrokeStyle(2, 0x352f4d)
+      .rectangle(VIEW.W / 2, LOG_Y, VIEW.W - L.margin * 4, LOG_HEIGHT, L.color.surface)
+      .setStrokeStyle(2, L.color.line)
 
-    this.add.text(60, 506, 'Журнал боя', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '17px',
+    this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 20, 'Журнал боя', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
       color: '#c9c1e6',
     })
 
-    this.logText = this.add.text(60, 534, '', {
-      fontFamily: 'Consolas, monospace',
-      fontSize: '13px',
+    this.logText = this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 60, '', {
+      fontFamily: L.family.mono,
+      fontSize: L.font.small,
       color: '#cfc9e2',
-      lineSpacing: 2,
-      wordWrap: { width: 840, useAdvancedWrap: true },
+      lineSpacing: 3,
+      wordWrap: { width: VIEW.W - L.margin * 4 - 40, useAdvancedWrap: true },
     })
+  }
+
+  private vm(side: Side): CardVM {
+    const combatant = this.state[side]
+    return {
+      id: combatant.cardId,
+      name: this.names[side],
+      faction: combatant.faction,
+      cls: combatant.cls,
+      level: 1,
+      atk: combatant.atk,
+      hp: combatant.hp,
+      maxHp: combatant.maxHp,
+      xp: 0,
+      xpMax: 1,
+      artifact: this.state.artifacts[side][0] ?? null,
+      traitActive: this.state.traits[side].length > 0,
+    }
   }
 
   private startTimer(): void {
@@ -252,19 +181,8 @@ export class CombatScene extends Phaser.Scene {
     if (update.added.length > 0) {
       this.logText.setText(update.lines.join('\n'))
     }
-    this.updatePanel('player')
-    this.updatePanel('enemy')
-  }
-
-  private updatePanel(side: Side): void {
-    const combatant = this.state[side]
-    const panel = this.panels[side]
-    const ratio = hpRatio(combatant.hp, combatant.maxHp)
-
-    panel.hpFill.setScale(ratio, 1)
-    panel.hpFill.setFillStyle(ratio > 0.5 ? 0x5ac26f : ratio > 0.25 ? 0xe0a63c : 0xd9534f)
-    panel.hpText.setText(`HP ${Math.max(combatant.hp, 0)} / ${combatant.maxHp}`)
-    panel.statsText.setText(`ATK ${combatant.atk}`)
+    this.cards.player.refresh(this.vm('player'))
+    this.cards.enemy.refresh(this.vm('enemy'))
   }
 
   private showResults(): void {
@@ -275,34 +193,23 @@ export class CombatScene extends Phaser.Scene {
     this.resultShown = true
 
     this.add
-      .rectangle(
-        GAME_WIDTH / 2,
-        GAME_HEIGHT / 2,
-        GAME_WIDTH,
-        GAME_HEIGHT,
-        0x000000,
-        0.74,
-      )
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.74)
       .setInteractive()
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, 700, 420, L.color.surface2)
+      .setStrokeStyle(3, L.color.gold)
 
     this.add
-      .rectangle(GAME_WIDTH / 2, 360, 580, 380, 0x1b1729)
-      .setStrokeStyle(3, 0xd9b45a)
-
-    this.add
-      .text(GAME_WIDTH / 2, 214, `Победа: ${summary.winnerName}`, {
-        fontFamily: 'Georgia, serif',
-        fontSize: '30px',
+      .text(VIEW.W / 2, VIEW.H / 2 - 140, `Победа: ${summary.winnerName}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
         color: '#f4e3a8',
-        align: 'center',
-        wordWrap: { width: 520, useAdvancedWrap: true },
       })
       .setOrigin(0.5)
-
     this.add
-      .text(GAME_WIDTH / 2, 266, `Тиков: ${summary.ticks}`, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '16px',
+      .text(VIEW.W / 2, VIEW.H / 2 - 80, `Тиков: ${summary.ticks}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
         color: '#b9b1d0',
       })
       .setOrigin(0.5)
@@ -310,29 +217,26 @@ export class CombatScene extends Phaser.Scene {
     summary.rows.forEach((row, index) => {
       this.add
         .text(
-          GAME_WIDTH / 2,
-          320 + index * 40,
+          VIEW.W / 2,
+          VIEW.H / 2 - 20 + index * 40,
           `${row.name}: урон ${row.dealt} · эффект ${row.effective} · получено ${row.taken}`,
           {
-            fontFamily: 'Arial, sans-serif',
-            fontSize: '14px',
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
             color: '#ddd6ee',
-            align: 'center',
-            wordWrap: { width: 520, useAdvancedWrap: true },
           },
         )
         .setOrigin(0.5)
     })
 
     const again = this.add
-      .rectangle(GAME_WIDTH / 2, 448, 220, 46, 0x5a49b8)
-      .setStrokeStyle(2, 0xd9b45a)
+      .rectangle(VIEW.W / 2, VIEW.H / 2 + 150, 240, 50, 0x5a49b8)
+      .setStrokeStyle(2, L.color.gold)
       .setInteractive({ useHandCursor: true })
-
     this.add
-      .text(GAME_WIDTH / 2, 448, 'Ещё бой', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '20px',
+      .text(VIEW.W / 2, VIEW.H / 2 + 150, 'Ещё бой', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
         color: '#ffffff',
       })
       .setOrigin(0.5)

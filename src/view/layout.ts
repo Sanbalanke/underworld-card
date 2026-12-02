@@ -1,0 +1,29 @@
+export const VIEW = { W: 1920, H: 1080 } as const
+
+export const L = {
+  margin: 32,
+  gap: 16,
+  headerH: 96,
+  panelW: 430,
+  cardW: 300,
+  cardH: 420,
+  cellW: 320,
+  cellH: 460,
+  font: {
+    title: '30px', h2: '20px', body: '16px', small: '13px', tiny: '11px',
+    cardName: '15px', cardNum: '20px',
+  },
+  family: { serif: 'Georgia, serif', sans: 'Arial, sans-serif', mono: 'Consolas, monospace' },
+  color: {
+    bg: 0x0d0a14, surface: 0x171322, surface2: 0x1d1930, overlay: 0x241d3a,
+    line: 0x352f4d, ink: 0xf4efe8, dim: 0xa79fc4, mute: 0x6f6790,
+    gold: 0xd9b45a, xp: 0x4cc3ff, success: 0x5ac26f, warning: 0xe0a63c, danger: 0xd9534f,
+    accent: 0x5a49b8,
+  },
+} as const
+
+export const cols = (density: number) => density
+export const gridX = (i: number, density: number) =>
+  L.margin + (i % density) * (L.cellW + L.gap)
+export const gridY = (i: number, density: number) =>
+  L.headerH + L.margin + Math.floor(i / density) * (L.cellH + L.gap)

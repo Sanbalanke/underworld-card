@@ -6,41 +6,22 @@ import {
   levelUp,
   unlockBosses,
   xpProgress,
+  type LevelUpCheck,
 } from '../engine/progression.ts'
 import type { Card } from '../engine/types.ts'
-import {
-  CLASS_GLYPHS,
-  CLASS_LABELS,
-  FACTION_COLORS,
-  FACTION_LABELS,
-  colorToCss,
-} from './presentation.ts'
-
-const GAME_WIDTH = 960
-const GAME_HEIGHT = 720
+import { CardView, type CardVM } from './CardView.ts'
+import { L, VIEW, gridX } from './layout.ts'
+import { CLASS_LABELS, FACTION_LABELS, colorToCss } from './presentation.ts'
 
 const COLUMNS = 4
-const CARD_WIDTH = 216
-const CARD_HEIGHT = 108
-const GAP_X = 16
-const GAP_Y = 8
-const GRID_TOP = 112
-const GRID_LEFT = (GAME_WIDTH - (COLUMNS * CARD_WIDTH + (COLUMNS - 1) * GAP_X)) / 2
+const CARD_SCALE = 0.7
+const CARD_W = L.cardW * CARD_SCALE
+const CARD_H = L.cardH * CARD_SCALE
+const GRID_TOP = L.headerH + L.margin
+const ROW_STEP = CARD_H + L.gap
+const PANEL_X = VIEW.W - L.panelW
 
-const CARD_PADDING = 8
-const ART_GAP = 12
-const ART_WIDTH = 46
-const ART_HEIGHT = 80
-const CONTENT_OFFSET_X = CARD_PADDING + ART_WIDTH + ART_GAP
-const CONTENT_WIDTH = CARD_WIDTH - CONTENT_OFFSET_X - CARD_PADDING
-const BAR_WIDTH = CONTENT_WIDTH
-const BAR_HEIGHT = 7
-const BUTTON_WIDTH = CONTENT_WIDTH
-const BUTTON_HEIGHT = 20
-const BADGE_HEIGHT = 13
-const BADGE_Y = 28
-const CHAIN_ANGLE = 24
-const CHAIN_HEIGHT = 3
+let focusedId = ''
 
 interface CollectionEntry {
   card: Card
@@ -48,8 +29,8 @@ interface CollectionEntry {
 }
 
 /**
- * Collection view. All progression math (costs, thresholds, boss unlock) is
- * delegated to `progression.ts`; the scene only lays out and displays it.
+ * Collection view. Save state and progression are owned by `MetaStore` and
+ * `progression.ts`; the scene only lays out cards and forwards decisions.
  */
 export class CollectionScene extends Phaser.Scene {
   private store!: MetaStore
@@ -63,46 +44,59 @@ export class CollectionScene extends Phaser.Scene {
     this.cards = loadCards()
     this.store = MetaStore.load()
 
+    if (!focusedId || !this.cards.some((card) => card.id === focusedId)) {
+      focusedId = this.store.state.owned[0]?.cardId ?? ''
+    }
+
     this.buildHeader()
     this.buildGrid()
-    this.buildFooter()
+    this.buildInspector()
   }
 
   private buildHeader(): void {
-    this.add.text(40, 26, 'Коллекция', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '30px',
-      color: '#efe9ff',
+    this.add.text(L.margin, 28, 'Коллекция', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.title,
+      color: colorToCss(L.color.ink),
     })
 
-    this.add.text(40, 66, 'Улучшение карт за камни · XP открывает порог', {
-      fontFamily: 'Arial, sans-serif',
-      fontSize: '14px',
-      color: '#a79fc4',
+    this.add.text(L.margin, 70, 'Улучшение карт за камни · XP открывает порог', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
     })
 
+    const nav = this.add
+      .text(L.margin + 200, 38, '→ Бой', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
+      })
+      .setInteractive({ useHandCursor: true })
+    nav.on('pointerdown', () => this.scene.start('combat'))
+
+    const right = PANEL_X - L.margin
     this.add
-      .text(GAME_WIDTH - 40, 26, `Золото: ${this.store.state.gold}`, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '18px',
-        color: '#d9b45a',
+      .text(right, 28, `Золото: ${this.store.state.gold}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.gold),
       })
       .setOrigin(1, 0)
-
     this.add
-      .text(GAME_WIDTH - 40, 52, `Камни: ${this.store.state.stones} ◆`, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '18px',
-        color: '#8fd3ff',
+      .text(right, 58, `Камни: ${this.store.state.stones} ◆`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
       })
       .setOrigin(1, 0)
 
     if (this.store.warning) {
-      this.add.text(40, 86, this.store.warning, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '11px',
-        color: '#e0a63c',
-        wordWrap: { width: GAME_WIDTH - 80, useAdvancedWrap: true },
+      this.add.text(L.margin, 98, this.store.warning, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(L.color.warning),
+        wordWrap: { width: PANEL_X - L.margin * 2, useAdvancedWrap: true },
       })
     }
   }
@@ -116,8 +110,8 @@ export class CollectionScene extends Phaser.Scene {
       if (card) entries.push({ card, owned: ownedCard })
     }
 
-    // Bosses that are not in the collection yet still take a slot, shown
-    // behind chains. Once unlocked they move into the owned list above.
+    // Bosses that are not owned yet still take a slot behind chains. Once
+    // `unlockBosses` adds them to `owned` they move into the list above.
     for (const card of this.cards) {
       if (card.isBoss && !ownedIds.has(card.id)) {
         entries.push({ card, owned: null })
@@ -125,205 +119,208 @@ export class CollectionScene extends Phaser.Scene {
     }
 
     entries.forEach((entry, index) => {
-      const column = index % COLUMNS
       const row = Math.floor(index / COLUMNS)
-      const x = GRID_LEFT + column * (CARD_WIDTH + GAP_X) + CARD_WIDTH / 2
-      const y = GRID_TOP + row * (CARD_HEIGHT + GAP_Y) + CARD_HEIGHT / 2
+      const x = gridX(index, COLUMNS) + (L.cellW - CARD_W) / 2
+      const y = GRID_TOP + row * ROW_STEP
       this.buildCard(entry, x, y)
     })
   }
 
   private buildCard(entry: CollectionEntry, x: number, y: number): void {
-    const color = FACTION_COLORS[entry.card.faction]
-    const css = colorToCss(color)
+    const card = new CardView(this, x, y, this.vmFor(entry), CARD_SCALE)
+    card.setInteractive({ useHandCursor: true })
+    card.on('pointerdown', () => {
+      focusedId = entry.card.id
+      this.scene.restart()
+    })
 
-    this.add
-      .rectangle(x, y, CARD_WIDTH, CARD_HEIGHT, 0x1d1930)
-      .setStrokeStyle(2, color)
-
-    if (!entry.owned) {
-      this.buildLockedCard(entry.card, x, y, color)
-      return
+    if (entry.card.id === focusedId) {
+      const ring = this.add.graphics()
+      ring.lineStyle(3, L.color.gold, 1)
+      ring.strokeRoundedRect(x - 6, y - 6, CARD_W + 12, CARD_H + 12, 18)
     }
+  }
 
-    const owned = entry.owned
+  private vmFor(entry: CollectionEntry): CardVM {
+    const stats = entry.card.levels[(entry.owned?.level ?? 1) - 1] ?? entry.card.levels[0]
+    const progress = entry.owned ? xpProgress(entry.owned, this.cards) : null
+    const span = progress ? Math.max(progress.nextFloor - progress.currentFloor, 1) : 1
+
+    return {
+      id: entry.card.id,
+      name: entry.owned ? entry.card.name : 'Закрытый босс',
+      faction: entry.card.faction,
+      cls: entry.card.cls,
+      level: entry.owned?.level ?? 1,
+      atk: stats.atk,
+      hp: stats.hp,
+      maxHp: stats.hp,
+      xp: progress?.atMaxLevel ? 1 : Math.max((progress?.xp ?? 0) - (progress?.currentFloor ?? 0), 0),
+      xpMax: progress?.atMaxLevel ? 1 : span,
+      artifact: null,
+      traitActive: false,
+      locked: entry.owned ? undefined : true,
+    }
+  }
+
+  private previewVm(card: Card, level: number): CardVM {
+    const stats = card.levels[level - 1] ?? card.levels[0]
+    return {
+      id: `${card.id}#${level}`,
+      name: card.name,
+      faction: card.faction,
+      cls: card.cls,
+      level,
+      atk: stats.atk,
+      hp: stats.hp,
+      maxHp: stats.hp,
+      xp: 0,
+      xpMax: 1,
+      artifact: null,
+      traitActive: false,
+    }
+  }
+
+  private buildInspector(): void {
+    this.add
+      .rectangle(PANEL_X + L.panelW / 2, VIEW.H / 2, L.panelW, VIEW.H, L.color.surface)
+      .setStrokeStyle(2, L.color.line)
+
+    const card = this.cards.find((item) => item.id === focusedId)
+    if (!card) return
+
+    const owned = this.store.state.owned.find((item) => item.cardId === card.id)
+    if (owned) this.buildOwnedInspector(card, owned)
+    else this.buildLockedInspector(card)
+  }
+
+  private buildOwnedInspector(card: Card, owned: OwnedCard): void {
     const progress = xpProgress(owned, this.cards)
     const check = checkLevelUp(this.store.state, owned.cardId, this.cards)
 
-    const artX = x - CARD_WIDTH / 2 + CARD_PADDING + ART_WIDTH / 2
-    this.add
-      .rectangle(artX, y, ART_WIDTH, ART_HEIGHT, 0x0f0c18)
-      .setStrokeStyle(1, color)
-    this.add
-      .text(artX, y - 12, CLASS_GLYPHS[entry.card.cls], {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '26px',
-        color: css,
-      })
-      .setOrigin(0.5)
-
-    // Level badge sits at the bottom of the art tile, clear of the XP row in
-    // the right-hand column.
-    this.add
-      .rectangle(artX, y + BADGE_Y, ART_WIDTH - 6, BADGE_HEIGHT, 0x0b0912, 0.9)
-      .setStrokeStyle(1, 0x2f2a44)
-    this.add
-      .text(artX, y + BADGE_Y, `ур. ${owned.level}`, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '9px',
-        color: '#cfc9e2',
-      })
-      .setOrigin(0.5)
-
-    const contentX = x - CARD_WIDTH / 2 + CONTENT_OFFSET_X
-    this.add.text(contentX, y - CARD_HEIGHT / 2 + CARD_PADDING, entry.card.name, {
-      fontFamily: 'Georgia, serif',
-      fontSize: '14px',
-      color: '#f4efe8',
-      wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
+    this.add.text(PANEL_X + L.margin, 116, card.name, {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.gold),
     })
     this.add.text(
-      contentX,
-      y - 26,
-      `${FACTION_LABELS[entry.card.faction]} · ${CLASS_LABELS[entry.card.cls]}`,
+      PANEL_X + L.margin,
+      150,
+      `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]} · ур. ${owned.level}`,
       {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '10px',
-        color: css,
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
       },
     )
 
-    const barY = y - 2
-    this.add
-      .rectangle(contentX, barY, BAR_WIDTH, BAR_HEIGHT, 0x0b0912)
-      .setOrigin(0, 0.5)
-      .setStrokeStyle(1, 0x4a4266)
-    this.add
-      .rectangle(contentX, barY, BAR_WIDTH * progress.ratio, BAR_HEIGHT - 2, color)
-      .setOrigin(0, 0.5)
-
     const xpLabel = progress.atMaxLevel
-      ? `XP ${progress.xp} · макс.`
+      ? `XP ${progress.xp} · максимум`
       : `XP ${progress.xp} / ${progress.requiredXp}`
-    this.add.text(contentX, barY + 7, xpLabel, {
-      fontFamily: 'Arial, sans-serif',
-      fontSize: '9px',
-      color: '#b9b1d0',
+    this.add.text(PANEL_X + L.margin, 178, xpLabel, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.xp),
     })
 
-    const buttonY = y + CARD_HEIGHT / 2 - CARD_PADDING - BUTTON_HEIGHT / 2
-    const buttonX = contentX + BUTTON_WIDTH / 2
+    const barW = L.panelW - L.margin * 2
+    const barY = 204
+    this.add
+      .rectangle(PANEL_X + L.margin, barY, barW, 8, L.color.overlay)
+      .setOrigin(0, 0.5)
+    this.add
+      .rectangle(PANEL_X + L.margin, barY, barW * progress.ratio, 8, L.color.xp)
+      .setOrigin(0, 0.5)
+
+    const buttonY = 250
     const button = this.add
       .rectangle(
-        buttonX,
+        PANEL_X + L.panelW / 2,
         buttonY,
-        BUTTON_WIDTH,
-        BUTTON_HEIGHT,
-        check.ok ? 0x5a49b8 : 0x2a2540,
+        L.panelW - L.margin * 2,
+        46,
+        check.ok ? L.color.accent : L.color.surface2,
       )
-      .setStrokeStyle(1, check.ok ? 0xd9b45a : 0x4a4266)
-
+      .setStrokeStyle(2, check.ok ? L.color.gold : L.color.line)
     this.add
-      .text(buttonX, buttonY, this.levelUpLabel(check), {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '10px',
-        color: check.ok ? '#ffffff' : '#8a83a3',
+      .text(PANEL_X + L.panelW / 2, buttonY, this.levelUpLabel(check), {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(check.ok ? L.color.ink : L.color.mute),
       })
       .setOrigin(0.5)
 
-    if (!check.ok) return
+    if (check.ok) {
+      button.setInteractive({ useHandCursor: true })
+      button.on('pointerdown', () => this.applyLevelUp(owned.cardId))
+    }
 
-    button.setInteractive({ useHandCursor: true })
-    button.on('pointerdown', () => {
-      const result = levelUp(this.store.state, owned.cardId, this.cards)
-      if (!result.ok) return
-      unlockBosses(this.store.state, this.cards)
-      this.store.save()
-      this.scene.restart()
+    this.add.text(PANEL_X + L.margin, 300, 'Эволюция', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.ink),
+    })
+
+    const evoY = 330
+    const evoStep = 130
+    for (let level = 1; level <= 3; level += 1) {
+      const index = level - 1
+      new CardView(this, PANEL_X + 30 + index * evoStep, evoY, this.previewVm(card, level), 0.36)
+      if (index < 2) {
+        this.add
+          .text(PANEL_X + 30 + index * evoStep + 112, evoY + 70, '➜', {
+            fontFamily: L.family.sans,
+            fontSize: L.font.h2,
+            color: colorToCss(L.color.gold),
+          })
+          .setOrigin(0.5)
+      }
+    }
+  }
+
+  private buildLockedInspector(card: Card): void {
+    this.add.text(PANEL_X + L.margin, 116, 'Закрытый босс', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.dim),
+    })
+    this.add.text(
+      PANEL_X + L.margin,
+      150,
+      `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`,
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      },
+    )
+    this.add.text(PANEL_X + L.margin, 196, 'Цепи не сняты', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.body,
+      color: colorToCss(L.color.warning),
+    })
+    this.add.text(PANEL_X + L.margin, 232, 'Босс откроется при прокачке фракции.', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.mute),
+      wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
     })
   }
 
-  private levelUpLabel(check: ReturnType<typeof checkLevelUp>): string {
+  private levelUpLabel(check: LevelUpCheck): string {
     if (check.ok) return `Улучшить · ${check.cost} ◆`
     if (check.reason === 'max-level') return 'Максимальный уровень'
-    if (check.reason === 'not-enough-xp') return 'Мало XP'
+    if (check.reason === 'not-enough-xp') return `Мало XP · ${check.xp} / ${check.requiredXp}`
     if (check.reason === 'not-enough-stones') return `Нужно ${check.cost} ◆`
     return 'Недоступно'
   }
 
-  private buildLockedCard(card: Card, x: number, y: number, color: number): void {
-    const css = colorToCss(color)
-    const artX = x - CARD_WIDTH / 2 + CARD_PADDING + ART_WIDTH / 2
-    const contentX = x - CARD_WIDTH / 2 + CONTENT_OFFSET_X
+  private applyLevelUp(cardId: string): void {
+    const result = levelUp(this.store.state, cardId, this.cards)
+    if (!result.ok) return
 
-    this.add
-      .rectangle(artX, y, ART_WIDTH, ART_HEIGHT, 0x0a0810)
-      .setStrokeStyle(1, 0x3a3353)
-    this.add
-      .text(artX, y, CLASS_GLYPHS[card.cls], {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '26px',
-        color: css,
-      })
-      .setOrigin(0.5)
-      .setAlpha(0.3)
-
-    // Darken the text column so labels stay legible under the chains' glow.
-    this.add.rectangle(
-      contentX + CONTENT_WIDTH / 2,
-      y,
-      CONTENT_WIDTH,
-      CARD_HEIGHT - CARD_PADDING * 2,
-      0x07060d,
-      0.55,
-    )
-
-    this.add.text(contentX, y - CARD_HEIGHT / 2 + CARD_PADDING, 'Закрытый босс', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '14px',
-      color: '#d6d0e6',
-    })
-    this.add.text(contentX, y - 26, FACTION_LABELS[card.faction], {
-      fontFamily: 'Arial, sans-serif',
-      fontSize: '10px',
-      color: css,
-    })
-    this.add.text(contentX, y - 2, 'Цепи не сняты', {
-      fontFamily: 'Arial, sans-serif',
-      fontSize: '10px',
-      color: '#b9b1d0',
-    })
-
-    // Chains and lock stay inside the art tile and never cross the labels.
-    this.add
-      .rectangle(artX, y, ART_WIDTH - 4, CHAIN_HEIGHT, 0x8a7fae)
-      .setAngle(CHAIN_ANGLE)
-      .setAlpha(0.85)
-    this.add
-      .rectangle(artX, y, ART_WIDTH - 4, CHAIN_HEIGHT, 0x8a7fae)
-      .setAngle(-CHAIN_ANGLE)
-      .setAlpha(0.85)
-    this.add
-      .text(artX, y, '🔒', {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '20px',
-        color: '#efe9ff',
-      })
-      .setOrigin(0.5)
-  }
-
-  private buildFooter(): void {
-    this.add
-      .text(
-        GAME_WIDTH / 2,
-        GAME_HEIGHT - 16,
-        'Открыть коллекцию напрямую: ?scene=collection',
-        {
-          fontFamily: 'Arial, sans-serif',
-          fontSize: '11px',
-          color: '#6f6888',
-        },
-      )
-      .setOrigin(0.5)
+    unlockBosses(this.store.state, this.cards)
+    this.store.save()
+    this.scene.restart()
   }
 }
