@@ -56,7 +56,7 @@ export class CardView extends Phaser.GameObjects.Container {
     }
     g.fillStyle(L.color.bg, 1); g.fillCircle(fx, fy, 24)
     g.lineStyle(3, col, 1); g.strokeCircle(fx, fy, 24)
-    this.factionIcon(g, vm.faction, fx, fy, col)
+    drawFactionIcon(g, vm.faction, fx, fy, col)
 
     for (let i = 1; i <= 3; i++) {
       const dx = fx + (i - 2) * 16
@@ -65,10 +65,16 @@ export class CardView extends Phaser.GameObjects.Container {
     }
 
     g.fillStyle(L.color.bg, 0.85); g.fillRoundedRect(12, 300, W - 24, 52, 8)
-    this.emblem(g, vm.cls, 40, 326, 0.32, col)
-    this.txt(100, 326, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, 0)
-    this.txt(164, 326, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, 0)
-    this.artifactIcon(g, vm.artifact, 246, 326)
+    if (vm.locked) {
+      this.txt(110, 326, '?', L.font.cardNum, L.color.ink)
+      this.txt(150, 326, '?', L.font.cardNum, L.color.ink)
+      this.txt(190, 326, '?', L.font.cardNum, L.color.ink)
+    } else {
+      this.emblem(g, vm.cls, 40, 326, 0.32, col)
+      this.txt(100, 326, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, 0)
+      this.txt(164, 326, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, 0)
+      this.artifactIcon(g, vm.artifact, 246, 326)
+    }
 
     const hpR = Phaser.Math.Clamp(vm.hp / vm.maxHp, 0, 1)
     g.fillStyle(L.color.overlay, 1); g.fillRoundedRect(20, 362, W - 40, 12, 6)
@@ -91,24 +97,47 @@ export class CardView extends Phaser.GameObjects.Container {
   }
 
   private emblem(g: Phaser.GameObjects.Graphics, cls: string, cx: number, cy: number, s: number, col: number) {
-    g.lineStyle(6 * s, col, 1)
     const P = (x: number, y: number) => [cx + (x - 50) * s, cy + (y - 50) * s] as const
+    const V = (x: number, y: number) => new Phaser.Math.Vector2(cx + (x - 50) * s, cy + (y - 50) * s)
+    const points = (pts: ReadonlyArray<readonly [number, number]>) =>
+      pts.map(([x, y]) => V(x, y))
     const line = (a: readonly [number, number], b: readonly [number, number]) => {
       g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.strokePath()
     }
-    if (cls === 'warrior') { line(P(50, 15), P(50, 85)); g.fillStyle(col, 1); g.fillTriangle(...P(50, 25), ...P(26, 48), ...P(50, 40)); g.fillTriangle(...P(50, 25), ...P(74, 48), ...P(50, 40)) }
-    else if (cls === 'archer') { line(P(30, 15), P(30, 85)); line(P(30, 50), P(78, 50)); line(P(78, 50), P(66, 42)); line(P(78, 50), P(66, 58)) }
-    else if (cls === 'mage') { g.fillStyle(col, 1); g.fillCircle(cx, cy, 18 * s); g.fillTriangle(...P(50, 12), ...P(56, 40), ...P(44, 40)) }
-    else if (cls === 'rider') { line(P(25, 80), P(40, 45)); line(P(40, 45), P(55, 60)); line(P(55, 60), P(70, 25)); line(P(25, 80), P(75, 80)) }
-    else { g.fillStyle(col, 1); g.fillTriangle(...P(25, 70), ...P(50, 30), ...P(75, 70)); g.fillRect(cx - 25 * s, cy + 24 * s, 50 * s, 8 * s) }
-  }
 
-  private factionIcon(g: Phaser.GameObjects.Graphics, f: string, cx: number, cy: number, col: number) {
-    g.fillStyle(col, 1)
-    if (f === 'light') { g.fillCircle(cx, cy, 9); g.lineStyle(3, col, 1); for (let a = 0; a < 8; a++) { const r = a * Math.PI / 4; g.beginPath(); g.moveTo(cx + 13 * Math.cos(r), cy + 13 * Math.sin(r)); g.lineTo(cx + 18 * Math.cos(r), cy + 18 * Math.sin(r)); g.strokePath() } }
-    else if (f === 'darkness') { g.fillCircle(cx, cy, 12); g.fillStyle(L.color.bg, 1); g.fillCircle(cx + 6, cy - 3, 10) }
-    else if (f === 'horde') { g.fillTriangle(cx - 10, cy - 10, cx - 2, cy - 10, cx - 8, cy + 12); g.fillTriangle(cx + 10, cy - 10, cx + 2, cy - 10, cx + 8, cy + 12) }
-    else { g.fillTriangle(cx - 10, cy - 6, cx, cy + 12, cx - 4, cy - 10); g.fillTriangle(cx + 10, cy - 6, cx, cy + 12, cx + 4, cy - 10) }
+    if (cls === 'warrior') {
+      g.lineStyle(6 * s, col, 1)
+      line(P(50, 12), P(50, 88))
+      g.fillStyle(col, 1)
+      g.fillPoints(points([[50, 20], [30, 26], [26, 44], [38, 40], [50, 36]]), true)
+      g.fillPoints(points([[50, 20], [70, 26], [74, 44], [62, 40], [50, 36]]), true)
+    } else if (cls === 'archer') {
+      g.lineStyle(5 * s, col, 1)
+      g.strokePoints(points([[34, 14], [26, 32], [26, 68], [34, 86]]), false)
+      line(P(34, 14), P(34, 86))
+      line(P(34, 50), P(80, 50))
+      g.fillStyle(col, 1)
+      g.fillTriangle(...P(80, 50), ...P(68, 42), ...P(68, 58))
+      line(P(38, 44), P(44, 50))
+      line(P(38, 56), P(44, 50))
+    } else if (cls === 'mage') {
+      g.lineStyle(6 * s, col, 1)
+      line(P(50, 14), P(50, 86))
+      g.fillStyle(col, 1)
+      g.fillCircle(cx, cy + (30 - 50) * s, 12 * s)
+      line(P(50, 18), P(50, 12))
+      line(P(50, 42), P(50, 48))
+      line(P(38, 30), P(32, 30))
+      line(P(62, 30), P(68, 30))
+    } else if (cls === 'rider') {
+      g.lineStyle(8 * s, col, 1)
+      g.strokePoints(points([[30, 30], [50, 50], [30, 70]]), false)
+      g.strokePoints(points([[50, 30], [70, 50], [50, 70]]), false)
+    } else {
+      g.fillStyle(col, 1)
+      g.fillPoints(points([[24, 72], [24, 40], [36, 52], [50, 28], [64, 52], [76, 40], [76, 72]]), true)
+      g.fillRect(cx + (24 - 50) * s, cy + (74 - 50) * s, 52 * s, 8 * s)
+    }
   }
 
   private artifactIcon(g: Phaser.GameObjects.Graphics, a: string | null, cx: number, cy: number) {
@@ -119,5 +148,37 @@ export class CardView extends Phaser.GameObjects.Container {
     else if (a === 'sharpening') { g.fillTriangle(cx, cy - 12, cx + 6, cy + 4, cx - 6, cy + 4); g.fillTriangle(cx, cy + 12, cx + 6, cy + 4, cx - 6, cy + 4) }
     else if (a === 'regeneration') { g.lineStyle(4, col, 1); g.strokeCircle(cx, cy, 8); g.fillTriangle(cx + 8, cy - 10, cx + 8, cy - 2, cx, cy - 4) }
     else { g.fillTriangle(cx - 10, cy + 8, cx - 6, cy - 6, cx - 2, cy + 8); g.fillTriangle(cx - 2, cy + 8, cx + 2, cy - 10, cx + 6, cy + 8); g.fillTriangle(cx + 6, cy + 8, cx + 10, cy - 4, cx + 14, cy + 8) }
+  }
+}
+
+/** Draws a faction glyph; shared by cards and the collection banner. */
+export function drawFactionIcon(
+  g: Phaser.GameObjects.Graphics,
+  faction: string,
+  cx: number,
+  cy: number,
+  color: number,
+): void {
+  g.fillStyle(color, 1)
+  if (faction === 'light') {
+    g.fillCircle(cx, cy, 9)
+    g.lineStyle(3, color, 1)
+    for (let a = 0; a < 8; a += 1) {
+      const r = (a * Math.PI) / 4
+      g.beginPath()
+      g.moveTo(cx + 13 * Math.cos(r), cy + 13 * Math.sin(r))
+      g.lineTo(cx + 18 * Math.cos(r), cy + 18 * Math.sin(r))
+      g.strokePath()
+    }
+  } else if (faction === 'darkness') {
+    g.fillCircle(cx, cy, 12)
+    g.fillStyle(L.color.bg, 1)
+    g.fillCircle(cx + 6, cy - 3, 10)
+  } else if (faction === 'horde') {
+    g.fillTriangle(cx - 10, cy - 10, cx - 2, cy - 10, cx - 8, cy + 12)
+    g.fillTriangle(cx + 10, cy - 10, cx + 2, cy - 10, cx + 8, cy + 12)
+  } else {
+    g.fillTriangle(cx - 10, cy - 6, cx, cy + 12, cx - 4, cy - 10)
+    g.fillTriangle(cx + 10, cy - 6, cx, cy + 12, cx + 4, cy - 10)
   }
 }

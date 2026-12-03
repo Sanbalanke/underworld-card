@@ -8,10 +8,10 @@ import {
   xpProgress,
   type LevelUpCheck,
 } from '../engine/progression.ts'
-import type { Card } from '../engine/types.ts'
-import { CardView, type CardVM } from './CardView.ts'
+import { FACTIONS, type Card } from '../engine/types.ts'
+import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { L, VIEW, gridX } from './layout.ts'
-import { CLASS_LABELS, FACTION_LABELS, colorToCss } from './presentation.ts'
+import { CLASS_LABELS, FACTION_COLORS, FACTION_LABELS, colorToCss } from './presentation.ts'
 
 const COLUMNS = 4
 const CARD_SCALE = 0.7
@@ -190,8 +190,15 @@ export class CollectionScene extends Phaser.Scene {
     if (!card) return
 
     const owned = this.store.state.owned.find((item) => item.cardId === card.id)
-    if (owned) this.buildOwnedInspector(card, owned)
-    else this.buildLockedInspector(card)
+    if (owned) {
+      this.buildOwnedInspector(card, owned)
+      this.buildBanner(520)
+    } else {
+      this.buildLockedInspector(card)
+      // No evolution block for locked bosses, so the banner moves up to keep
+      // the panel from opening a large empty gap.
+      this.buildBanner(300)
+    }
   }
 
   private buildOwnedInspector(card: Card, owned: OwnedCard): void {
@@ -304,6 +311,44 @@ export class CollectionScene extends Phaser.Scene {
       fontSize: L.font.small,
       color: colorToCss(L.color.mute),
       wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
+    })
+  }
+
+  private buildBanner(top: number): void {
+    this.add.text(PANEL_X + L.margin, top, 'Знамя отряда', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.ink),
+    })
+    this.add.text(PANEL_X + L.margin, top + 30, 'Знамя появится в отряде (T-11)', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+      wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
+    })
+
+    const bossFactions = new Set<string>()
+    for (const owned of this.store.state.owned) {
+      const card = this.cards.find((item) => item.id === owned.cardId)
+      if (card?.isBoss) bossFactions.add(card.faction)
+    }
+
+    const factions = FACTIONS.filter((faction) => bossFactions.has(faction))
+    if (factions.length === 0) return
+
+    const graphics = this.add.graphics()
+    const spacing = 76
+    const iconY = top + 100
+    const startX = PANEL_X + L.panelW / 2 - ((factions.length - 1) * spacing) / 2
+
+    factions.forEach((faction, index) => {
+      const x = startX + index * spacing
+      const color = FACTION_COLORS[faction]
+      graphics.fillStyle(L.color.overlay, 1)
+      graphics.fillCircle(x, iconY, 26)
+      graphics.lineStyle(2, color, 1)
+      graphics.strokeCircle(x, iconY, 26)
+      drawFactionIcon(graphics, faction, x, iconY, color)
     })
   }
 
