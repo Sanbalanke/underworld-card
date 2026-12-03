@@ -8,7 +8,8 @@ import {
   xpProgress,
   type LevelUpCheck,
 } from '../engine/progression.ts'
-import { FACTIONS, type Card } from '../engine/types.ts'
+import { bannerFactions } from '../engine/squad.ts'
+import type { Card } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { L, VIEW, gridX } from './layout.ts'
 import { CLASS_LABELS, FACTION_COLORS, FACTION_LABELS, colorToCss } from './presentation.ts'
@@ -74,6 +75,15 @@ export class CollectionScene extends Phaser.Scene {
       })
       .setInteractive({ useHandCursor: true })
     nav.on('pointerdown', () => this.scene.start('combat'))
+
+    const squadNav = this.add
+      .text(L.margin + 340, 38, '→ Отряд', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
+      })
+      .setInteractive({ useHandCursor: true })
+    squadNav.on('pointerdown', () => this.scene.start('squad'))
 
     const right = PANEL_X - L.margin
     this.add
@@ -320,20 +330,22 @@ export class CollectionScene extends Phaser.Scene {
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
-    this.add.text(PANEL_X + L.margin, top + 30, 'Знамя появится в отряде (T-11)', {
-      fontFamily: L.family.sans,
-      fontSize: L.font.small,
-      color: colorToCss(L.color.dim),
-      wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
-    })
 
-    const bossFactions = new Set<string>()
-    for (const owned of this.store.state.owned) {
-      const card = this.cards.find((item) => item.id === owned.cardId)
-      if (card?.isBoss) bossFactions.add(card.faction)
-    }
+    const factions = bannerFactions(this.store.state.squad, this.cards)
+    this.add.text(
+      PANEL_X + L.margin,
+      top + 30,
+      factions.length > 0
+        ? 'Баннеры боссов отряда активны'
+        : 'Босс в отряде активирует знамя',
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(factions.length > 0 ? L.color.success : L.color.dim),
+        wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
+      },
+    )
 
-    const factions = FACTIONS.filter((faction) => bossFactions.has(faction))
     if (factions.length === 0) return
 
     const graphics = this.add.graphics()
@@ -344,6 +356,8 @@ export class CollectionScene extends Phaser.Scene {
     factions.forEach((faction, index) => {
       const x = startX + index * spacing
       const color = FACTION_COLORS[faction]
+      graphics.fillStyle(color, 0.12)
+      graphics.fillCircle(x, iconY, 36)
       graphics.fillStyle(L.color.overlay, 1)
       graphics.fillCircle(x, iconY, 26)
       graphics.lineStyle(2, color, 1)

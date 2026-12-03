@@ -111,6 +111,10 @@ export interface EconomyConfig {
   stoneCostLevel3: number
 }
 
+export interface SquadConfig {
+  slots: string[]
+}
+
 export interface StarterConfig {
   roster: string[]
   squad: string[]
@@ -142,6 +146,7 @@ export interface Balance {
   progression: ProgressionConfig
   artifacts: ArtifactsConfig
   economy: EconomyConfig
+  squad: SquadConfig
   starter: StarterConfig
   tournament: TournamentConfig
   dungeon: DungeonConfig

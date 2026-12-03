@@ -48,6 +48,19 @@
     "stoneCostLevel2": 1,
     "stoneCostLevel3": 3
   },
+  "squad": {
+    "slots": [
+      "warrior",
+      "warrior",
+      "archer",
+      "archer",
+      "mage",
+      "mage",
+      "rider",
+      "rider",
+      "boss"
+    ]
+  },
   "starter": {
     "roster": [
       "light-strazh",

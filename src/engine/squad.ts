@@ -1,0 +1,194 @@
+import { balance } from './balance.ts'
+import { loadCards } from './cards.ts'
+import type { OwnedCard } from './meta.ts'
+import type { RunCard } from './runStats.ts'
+import { COMBAT_CLASSES, FACTIONS, type Card, type CombatClass, type Faction } from './types.ts'
+
+function asCombatClass(value: string): CombatClass {
+  if (!(COMBAT_CLASSES as readonly string[]).includes(value)) {
+    throw new Error(`unknown squad slot class: ${value}`)
+  }
+  return value as CombatClass
+}
+
+/**
+ * Slot order in a squad: two warriors, two archers, two mages, two riders,
+ * then the boss. The list lives in `balance.json` and is the source of truth
+ * for validation and for the view's slot order.
+ */
+export const SQUAD_SLOT_CLASSES: readonly CombatClass[] = balance.squad.slots.map(asCombatClass)
+
+export const SQUAD_SIZE = SQUAD_SLOT_CLASSES.length
+
+/** A squad is a fixed-length list of card ids; null means an empty slot. */
+export type Squad = (string | null)[]
+
+export type SquadIssueCode =
+  | 'size'
+  | 'empty'
+  | 'unknown-card'
+  | 'wrong-class'
+  | 'not-boss'
+
+export interface SquadIssue {
+  /** Slot index, or null when the whole shape is wrong. */
+  slot: number | null
+  code: SquadIssueCode
+  message: string
+}
+
+export class SquadValidationError extends Error {
+  readonly issues: SquadIssue[]
+
+  constructor(issues: SquadIssue[]) {
+    super(`Invalid squad:\n- ${issues.map((issue) => issue.message).join('\n- ')}`)
+    this.name = 'SquadValidationError'
+    this.issues = issues
+  }
+}
+
+/**
+ * Structural validation: every slot must be filled with a known card whose
+ * class matches the slot, and the last slot must be a boss. Duplicate card ids
+ * are allowed: the same owned card may occupy two slots, and the run layer
+ * distinguishes them with `instanceId`.
+ */
+export function squadIssues(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): SquadIssue[] {
+  const issues: SquadIssue[] = []
+
+  if (squad.length !== SQUAD_SIZE) {
+    issues.push({
+      slot: null,
+      code: 'size',
+      message: `squad must have ${SQUAD_SIZE} slots, got ${squad.length}`,
+    })
+  }
+
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const limit = Math.min(squad.length, SQUAD_SIZE)
+
+  for (let slot = 0; slot < limit; slot += 1) {
+    const expected = SQUAD_SLOT_CLASSES[slot]
+    const cardId = squad[slot]
+
+    if (cardId === null) {
+      issues.push({
+        slot,
+        code: 'empty',
+        message: `slot ${slot} (${expected}) is empty`,
+      })
+      continue
+    }
+
+    const card = byId.get(cardId)
+    if (!card) {
+      issues.push({
+        slot,
+        code: 'unknown-card',
+        message: `slot ${slot} references unknown card ${cardId}`,
+      })
+      continue
+    }
+
+    if (card.cls !== expected) {
+      issues.push({
+        slot,
+        code: 'wrong-class',
+        message: `slot ${slot} expects ${expected}, got ${card.cls} (${cardId})`,
+      })
+      continue
+    }
+
+    if (expected === 'boss' && !card.isBoss) {
+      issues.push({
+        slot,
+        code: 'not-boss',
+        message: `slot ${slot} expects a boss card, got ${cardId}`,
+      })
+    }
+  }
+
+  return issues
+}
+
+export function validateSquad(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): void {
+  const issues = squadIssues(squad, cards)
+  if (issues.length > 0) throw new SquadValidationError(issues)
+}
+
+export function isSquadComplete(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): boolean {
+  return squadIssues(squad, cards).length === 0
+}
+
+/**
+ * Factions whose boss is in the squad. Those factions activate their traits
+ * for the player in `createDungeon` through the boss `RunCard.isBoss` flag.
+ */
+export function bannerFactions(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): Faction[] {
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const present = new Set<Faction>()
+
+  for (const cardId of squad) {
+    if (cardId === null) continue
+    const card = byId.get(cardId)
+    if (card?.isBoss) present.add(card.faction)
+  }
+
+  return FACTIONS.filter((faction) => present.has(faction))
+}
+
+/** Unique id for a card instance inside a run: the slot disambiguates duplicates. */
+export function instanceId(cardId: string, slot: number): string {
+  return `${cardId}#${slot}`
+}
+
+/**
+ * Converts a valid meta squad into run cards. `createDungeon` requires unique
+ * card ids, so duplicates are emitted as `cardId#slot`.
+ */
+export function squadRunCards(
+  squad: readonly (string | null)[],
+  owned: readonly OwnedCard[],
+  cards: readonly Card[] = loadCards(),
+): RunCard[] {
+  validateSquad(squad, cards)
+
+  const definitions = new Map(cards.map((card) => [card.id, card]))
+  const ownedById = new Map(owned.map((item) => [item.cardId, item]))
+
+  return squad.map((cardId, slot) => {
+    if (cardId === null) {
+      throw new Error('validated squad must not contain empty slots')
+    }
+
+    const card = definitions.get(cardId)
+    if (!card) throw new Error(`unknown card: ${cardId}`)
+
+    const item = ownedById.get(cardId)
+    if (!item) throw new Error(`squad card is not owned: ${cardId}`)
+
+    const stats = card.levels[item.level - 1] ?? card.levels[0]
+
+    return {
+      cardId: instanceId(cardId, slot),
+      faction: card.faction,
+      cls: card.cls,
+      atk: stats.atk,
+      maxHp: stats.hp,
+      hp: stats.hp,
+      isBoss: card.isBoss,
+    }
+  })
+}
