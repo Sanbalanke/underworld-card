@@ -154,6 +154,12 @@ export function instanceId(cardId: string, slot: number): string {
   return `${cardId}#${slot}`
 }
 
+/** Recovers the collection card id from a run instance id (`cardId#slot`). */
+export function baseCardId(instance: string): string {
+  const separator = instance.lastIndexOf('#')
+  return separator < 0 ? instance : instance.slice(0, separator)
+}
+
 /**
  * Converts a valid meta squad into run cards. `createDungeon` requires unique
  * card ids, so duplicates are emitted as `cardId#slot`.

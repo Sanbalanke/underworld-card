@@ -1,0 +1,398 @@
+import rawDungeons from '../data/dungeons.json'
+import type { ArtifactLoadout } from './artifacts.ts'
+import { balance } from './balance.ts'
+import { loadCards } from './cards.ts'
+import type { Combatant } from './combat.ts'
+import {
+  createDungeon,
+  playDungeonRound,
+  type DungeonRoundResult,
+  type DungeonState,
+} from './dungeon.ts'
+import { createMetaRun, MetaStore, type MetaRun, type MetaState } from './meta.ts'
+import { applyRunXp, type RunOutcome, type RunXpDelta } from './progression.ts'
+import { mulberry32 } from './rng.ts'
+import {
+  createCardStats,
+  mergeStats,
+  type RunCard,
+  type RunCardStats,
+} from './runStats.ts'
+import { baseCardId } from './squad.ts'
+import type { Card, Faction } from './types.ts'
+
+export interface DungeonEnemyConfig {
+  /** Card id from `cards.json`. */
+  cardId: string
+  /** 1-based level into `Card.levels`; enemies keep their own level. */
+  level: number
+}
+
+export interface DungeonDefinition {
+  id: string
+  name: string
+  /** Seed for combat and for the deterministic round-gold roll. */
+  seed: number
+  /** Nine regular rounds; the boss is a separate tenth round. */
+  rounds: DungeonEnemyConfig[]
+  boss: DungeonEnemyConfig
+}
+
+export interface StartRunOptions {
+  seed?: number
+  artifacts?: ArtifactLoadout
+  playerTraits?: readonly Faction[]
+}
+
+export interface RunResolution {
+  outcome: RunOutcome
+  /** Round the run stopped on. */
+  round: number
+  gold: number
+  stones: number
+  xp: RunXpDelta[]
+}
+
+type JsonRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value > 0
+}
+
+function parseEnemy(
+  raw: unknown,
+  path: string,
+  byId: ReadonlyMap<string, Card>,
+  issues: string[],
+  expectBoss: boolean,
+): DungeonEnemyConfig | undefined {
+  if (!isRecord(raw)) {
+    issues.push(`${path}: expected an object`)
+    return undefined
+  }
+
+  const { cardId, level } = raw
+  const idOk = isNonEmptyString(cardId)
+  const levelOk = isPositiveInteger(level)
+
+  if (!idOk) issues.push(`${path}.cardId: expected a non-empty string`)
+  if (!levelOk) issues.push(`${path}.level: expected a positive integer`)
+
+  const card = idOk ? byId.get(cardId) : undefined
+  if (!card) {
+    if (idOk) issues.push(`${path}.cardId: unknown card ${JSON.stringify(cardId)}`)
+    return undefined
+  }
+
+  if (expectBoss && !card.isBoss) {
+    issues.push(`${path}.cardId: expected a boss card, got ${card.id}`)
+  }
+  if (!expectBoss && card.isBoss) {
+    issues.push(`${path}.cardId: boss cards belong to the boss slot, got ${card.id}`)
+  }
+
+  if (levelOk && level > card.levels.length) {
+    issues.push(`${path}.level: ${level} exceeds ${card.id} levels`)
+  }
+
+  if (!levelOk || level > card.levels.length || card.isBoss !== expectBoss) {
+    return undefined
+  }
+
+  return { cardId: card.id, level }
+}
+
+/**
+ * Validates the dungeon data file against the card pool. The three dungeons
+ * are intentionally data-driven: lineups can change without touching code.
+ */
+export function parseDungeonDefinitions(
+  data: unknown,
+  cards: readonly Card[] = loadCards(),
+): DungeonDefinition[] {
+  if (!isRecord(data)) throw new Error('dungeons: expected an object')
+  if (!Array.isArray(data.dungeons)) {
+    throw new Error('dungeons: expected an array')
+  }
+
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const issues: string[] = []
+  const definitions: DungeonDefinition[] = []
+  const seenIds = new Set<string>()
+  const seenBosses = new Set<string>()
+
+  data.dungeons.forEach((raw, index) => {
+    const path = `dungeons[${index}]`
+    if (!isRecord(raw)) {
+      issues.push(`${path}: expected an object`)
+      return
+    }
+
+    const { id, name, seed, rounds, boss } = raw
+    if (!isNonEmptyString(id)) issues.push(`${path}.id: expected a non-empty string`)
+    else if (seenIds.has(id)) issues.push(`${path}.id: duplicate id ${JSON.stringify(id)}`)
+    else seenIds.add(id)
+
+    if (!isNonEmptyString(name)) issues.push(`${path}.name: expected a non-empty string`)
+    if (!isFiniteNumber(seed)) issues.push(`${path}.seed: expected a finite number`)
+
+    if (!Array.isArray(rounds)) {
+      issues.push(`${path}.rounds: expected an array`)
+    } else if (rounds.length !== balance.dungeon.rounds) {
+      issues.push(`${path}.rounds: expected ${balance.dungeon.rounds} rounds`)
+    }
+
+    const parsedRounds: DungeonEnemyConfig[] = []
+    if (Array.isArray(rounds)) {
+      rounds.forEach((entry, roundIndex) => {
+        const parsed = parseEnemy(
+          entry,
+          `${path}.rounds[${roundIndex}]`,
+          byId,
+          issues,
+          false,
+        )
+        if (parsed) parsedRounds.push(parsed)
+      })
+    }
+
+    const parsedBoss = parseEnemy(boss, `${path}.boss`, byId, issues, true)
+    if (parsedBoss) {
+      if (seenBosses.has(parsedBoss.cardId)) {
+        issues.push(`${path}.boss: boss ${parsedBoss.cardId} is reused by another dungeon`)
+      } else {
+        seenBosses.add(parsedBoss.cardId)
+      }
+    }
+
+    if (
+      !isNonEmptyString(id) ||
+      !isNonEmptyString(name) ||
+      !isFiniteNumber(seed) ||
+      parsedRounds.length !== balance.dungeon.rounds ||
+      !parsedBoss
+    ) {
+      return
+    }
+
+    definitions.push({
+      id,
+      name,
+      seed,
+      rounds: parsedRounds,
+      boss: parsedBoss,
+    })
+  })
+
+  if (issues.length > 0) {
+    throw new Error(`Invalid dungeons.json:\n- ${issues.join('\n- ')}`)
+  }
+
+  return definitions
+}
+
+let cachedDefinitions: DungeonDefinition[] | null = null
+
+export function loadDungeonDefinitions(
+  cards: readonly Card[] = loadCards(),
+): DungeonDefinition[] {
+  if (cachedDefinitions) return cachedDefinitions
+  cachedDefinitions = parseDungeonDefinitions(rawDungeons, cards)
+  return cachedDefinitions
+}
+
+export function dungeonDefinition(id: string): DungeonDefinition {
+  const definition = loadDungeonDefinitions().find((entry) => entry.id === id)
+  if (!definition) throw new Error(`unknown dungeon: ${id}`)
+  return definition
+}
+
+/** Uses the stored id, and falls back to the first config for older saves. */
+export function runDungeon(run: MetaRun): DungeonDefinition {
+  if (run.dungeonId !== undefined) return dungeonDefinition(run.dungeonId)
+  return loadDungeonDefinitions()[0]
+}
+
+/** Enemy config for the current round; null after the boss round. */
+export function enemyAt(
+  definition: DungeonDefinition,
+  round: number,
+): DungeonEnemyConfig | null {
+  if (round === balance.dungeon.bossRound) return definition.boss
+  if (round < 1 || round > balance.dungeon.rounds) return null
+  return definition.rounds[round - 1]
+}
+
+export function enemyCombatant(
+  enemy: DungeonEnemyConfig,
+  cards: readonly Card[] = loadCards(),
+): Combatant {
+  const card = cards.find((entry) => entry.id === enemy.cardId)
+  if (!card) throw new Error(`unknown enemy card: ${enemy.cardId}`)
+
+  const stats = card.levels[enemy.level - 1]
+  if (!stats) throw new Error(`enemy level out of range: ${enemy.cardId}#${enemy.level}`)
+
+  return {
+    cardId: card.id,
+    faction: card.faction,
+    cls: card.cls,
+    atk: stats.atk,
+    maxHp: stats.hp,
+    hp: stats.hp,
+  }
+}
+
+export function startRun(
+  squadInstances: readonly RunCard[],
+  dungeonId: string,
+  options: StartRunOptions = {},
+): MetaRun {
+  const definition = dungeonDefinition(dungeonId)
+  const dungeon = createDungeon([...squadInstances], {
+    seed: options.seed ?? definition.seed,
+    artifacts: options.artifacts ?? [],
+    playerTraits: options.playerTraits,
+  })
+
+  return createMetaRun(dungeon, 'dungeon', definition.id)
+}
+
+/** Deterministic 3..7 gold for one resolved round. */
+export function roundGold(seed: number, round: number): number {
+  const [min, max] = balance.economy.dungeonGoldPerRound
+  const roll = mulberry32(seed + round)()
+  return min + Math.floor(roll * (max - min + 1))
+}
+
+export function goldEarned(run: MetaRun): number {
+  return run.dungeon.results.reduce(
+    (total, result) =>
+      result.winner === 'player'
+        ? total + roundGold(run.dungeon.seed, result.round)
+        : total,
+    0,
+  )
+}
+
+export function stonesEarned(run: MetaRun, outcome: RunOutcome): number {
+  if (outcome === 'failed') return 0
+
+  const passedNinth = run.dungeon.results.some(
+    (result) =>
+      result.round === balance.dungeon.rounds && result.winner === 'player',
+  )
+  let stones = passedNinth ? balance.economy.dungeonStoneAtRound9 : 0
+
+  if (outcome === 'cleared') stones += balance.economy.bossStoneBonus
+  return stones
+}
+
+/**
+ * The boss is the only victory condition. A run that finished without killing
+ * the boss is treated as failed, even if some cards technically survived.
+ */
+export function runOutcome(run: MetaRun): RunOutcome | null {
+  const cleared = run.dungeon.results.some(
+    (result) =>
+      result.round === balance.dungeon.bossRound && result.winner === 'player',
+  )
+  if (cleared) return 'cleared'
+
+  const allEliminated = run.dungeon.cards.every((card) =>
+    run.dungeon.eliminated.includes(card.cardId),
+  )
+  if (allEliminated) return 'failed'
+  if (run.dungeon.finished) return 'failed'
+
+  return null
+}
+
+export function canEvacuate(run: MetaRun): boolean {
+  if (runOutcome(run) !== null) return false
+  return run.dungeon.results.some(
+    (result) => result.round >= balance.dungeon.evacuateAfterRound,
+  )
+}
+
+/**
+ * Collapses instance stats (`cardId#slot`) into collection card ids so outcome
+ * XP applies once per owned card even when a squad repeats a card.
+ */
+export function runStatsByCard(
+  dungeon: DungeonState,
+): Record<string, RunCardStats> {
+  const merged: Record<string, RunCardStats> = {}
+
+  for (const stats of Object.values(dungeon.stats)) {
+    const cardId = baseCardId(stats.cardId)
+    const target = merged[cardId] ?? createCardStats(cardId)
+    mergeStats(target, stats)
+    merged[cardId] = target
+  }
+
+  return merged
+}
+
+/**
+ * Applies outcome rewards and XP to the meta state. Gold and stones earned by
+ * the run are discarded on failure; on success they are committed once.
+ */
+export function resolveRun(
+  state: MetaState,
+  run: MetaRun,
+  outcome: RunOutcome,
+): RunResolution {
+  const gold = outcome === 'failed' ? 0 : goldEarned(run)
+  const stones = stonesEarned(run, outcome)
+  const xp = applyRunXp(state.owned, runStatsByCard(run.dungeon), outcome)
+
+  state.gold += gold
+  state.stones += stones
+  state.run = null
+
+  return {
+    outcome,
+    round: run.dungeon.round,
+    gold,
+    stones,
+    xp,
+  }
+}
+
+/** Resolves a round through `MetaStore`, so the snapshot is autosaved. */
+export function playMetaDungeonRound(
+  store: MetaStore,
+  run: MetaRun,
+  cardId: string,
+  enemy: Combatant,
+): DungeonRoundResult {
+  const result = playDungeonRound(run.dungeon, cardId, enemy)
+  run.round = run.dungeon.round
+  run.seed = run.dungeon.seed
+  store.recordRound(run)
+  return result
+}
+
+/** Resolves the run and autosaves the decision in one step. */
+export function finishRun(
+  store: MetaStore,
+  run: MetaRun,
+  outcome: RunOutcome,
+): RunResolution {
+  const resolution = resolveRun(store.state, run, outcome)
+  store.save()
+  return resolution
+}

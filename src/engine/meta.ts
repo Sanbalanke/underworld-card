@@ -23,6 +23,8 @@ export interface MetaRun {
   seed: number
   round: number
   dungeon: DungeonState
+  /** Which dungeon config produced this run; older saves may omit it. */
+  dungeonId?: string
 }
 
 export interface MetaState {
@@ -90,12 +92,14 @@ export function createNewGame(): MetaState {
 export function createMetaRun(
   dungeon: DungeonState,
   kind: MetaRun['kind'] = 'dungeon',
+  dungeonId?: string,
 ): MetaRun {
   return {
     kind,
     seed: dungeon.seed,
     round: dungeon.round,
     dungeon,
+    ...(dungeonId === undefined ? {} : { dungeonId }),
   }
 }
 
@@ -422,6 +426,14 @@ function validateDungeonState(value: unknown, path: string): string | null {
   const artifacts = validateArtifactArray(value.artifacts, `${path}.artifacts`)
   if (artifacts) return artifacts
 
+  if (value.playerTraits !== undefined) {
+    const playerTraits = validateFactionArray(
+      value.playerTraits,
+      `${path}.playerTraits`,
+    )
+    if (playerTraits) return playerTraits
+  }
+
   if (!Array.isArray(value.cards) || value.cards.length === 0) {
     return `${path}.cards must be a non-empty array`
   }
@@ -470,6 +482,9 @@ function validateRun(value: unknown): string | null {
   }
   if (!isFiniteNumber(value.seed)) return 'run.seed must be a finite number'
   if (!isPositiveInteger(value.round)) return 'run.round must be a positive integer'
+  if (value.dungeonId !== undefined && !isNonEmptyString(value.dungeonId)) {
+    return 'run.dungeonId must be a non-empty string'
+  }
 
   const dungeon = validateDungeonState(value.dungeon, 'run.dungeon')
   if (dungeon) return dungeon

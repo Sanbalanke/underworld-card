@@ -51,12 +51,19 @@ export interface DungeonRoundResult {
 export interface DungeonOptions {
   seed?: number
   artifacts?: ArtifactLoadout
+  /**
+   * Explicit banner traits for the player. When omitted, the dungeon derives
+   * them from boss cards in the squad, matching the pre-meta behaviour.
+   */
+  playerTraits?: readonly Faction[]
 }
 
 export interface DungeonState {
   seed: number
   round: number
   artifacts: ArtifactLoadout
+  /** Banner traits captured when the run starts. Optional for older saves. */
+  playerTraits?: Faction[]
   cards: RunCard[]
   activeCardId: string | null
   eliminated: string[]
@@ -71,10 +78,16 @@ export function createDungeon(cards: RunCard[], options: DungeonOptions = {}): D
 
   const artifacts = options.artifacts ?? []
   const ids = new Set<string>()
+  const playerTraits = options.playerTraits
+    ? Array.from(new Set(options.playerTraits))
+    : Array.from(
+        new Set(cards.filter((card) => card.isBoss).map((card) => card.faction)),
+      )
   const state: DungeonState = {
     seed: options.seed ?? balance.combat.defaultSeed,
     round: 1,
     artifacts,
+    playerTraits,
     cards: [],
     activeCardId: null,
     eliminated: [],
@@ -197,7 +210,7 @@ export function playDungeonRound(
   const hpBefore = card.hp
   const combat = runCombat(card, enemy, {
     seed: state.seed,
-    playerTraits: bannerTraits(state),
+    playerTraits: state.playerTraits ?? bannerTraits(state),
     enemyTraits: [enemy.faction],
     playerArtifacts: state.artifacts,
   })

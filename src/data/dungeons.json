@@ -1,0 +1,55 @@
+{
+  "dungeons": [
+    {
+      "id": "ashen-crypt",
+      "name": "Пепельный склеп",
+      "seed": 1101,
+      "rounds": [
+        { "cardId": "light-strazh", "level": 1 },
+        { "cardId": "horde-luchnik", "level": 1 },
+        { "cardId": "light-zhritsa", "level": 1 },
+        { "cardId": "horde-nalyotchik", "level": 1 },
+        { "cardId": "darkness-mechnik", "level": 1 },
+        { "cardId": "horde-shaman", "level": 1 },
+        { "cardId": "darkness-vsadnik", "level": 1 },
+        { "cardId": "demon-iskra", "level": 1 },
+        { "cardId": "light-paladin", "level": 1 }
+      ],
+      "boss": { "cardId": "light-arkhangel", "level": 1 }
+    },
+    {
+      "id": "sunken-temple",
+      "name": "Затонувший храм",
+      "seed": 2202,
+      "rounds": [
+        { "cardId": "darkness-luchnitsa", "level": 2 },
+        { "cardId": "horde-rubaka", "level": 2 },
+        { "cardId": "demon-bes", "level": 2 },
+        { "cardId": "light-paladin", "level": 2 },
+        { "cardId": "darkness-kultist", "level": 2 },
+        { "cardId": "horde-nalyotchik", "level": 2 },
+        { "cardId": "demon-gonchaya", "level": 2 },
+        { "cardId": "light-luchnik", "level": 2 },
+        { "cardId": "darkness-vsadnik", "level": 2 }
+      ],
+      "boss": { "cardId": "darkness-vladyka", "level": 2 }
+    },
+    {
+      "id": "abyss-throne",
+      "name": "Трон бездны",
+      "seed": 3303,
+      "rounds": [
+        { "cardId": "horde-rubaka", "level": 3 },
+        { "cardId": "demon-iskra", "level": 3 },
+        { "cardId": "light-zhritsa", "level": 3 },
+        { "cardId": "darkness-vsadnik", "level": 3 },
+        { "cardId": "demon-klinok", "level": 3 },
+        { "cardId": "horde-shaman", "level": 3 },
+        { "cardId": "light-paladin", "level": 3 },
+        { "cardId": "darkness-luchnitsa", "level": 3 },
+        { "cardId": "demon-bes", "level": 3 }
+      ],
+      "boss": { "cardId": "demon-knyaz", "level": 3 }
+    }
+  ]
+}
