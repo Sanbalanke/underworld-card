@@ -45,6 +45,7 @@
     "swapFactionCost": 100,
     "tournamentBetPerRound": 100,
     "cardPriceRange": [150, 300],
+    "shopSize": 3,
     "stoneCostLevel2": 1,
     "stoneCostLevel3": 3
   },

@@ -9,6 +9,7 @@ import {
   type DungeonRoundResult,
   type DungeonState,
 } from './dungeon.ts'
+import { restockShop } from './economy.ts'
 import { createMetaRun, MetaStore, type MetaRun, type MetaState } from './meta.ts'
 import { applyRunXp, type RunOutcome, type RunXpDelta } from './progression.ts'
 import { mulberry32 } from './rng.ts'
@@ -362,6 +363,9 @@ export function resolveRun(
   state.gold += gold
   state.stones += stones
   state.run = null
+
+  // A successful run refreshes the shop; a failed run keeps the old stock.
+  if (outcome !== 'failed') restockShop(state)
 
   return {
     outcome,

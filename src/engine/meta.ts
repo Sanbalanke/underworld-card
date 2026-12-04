@@ -14,6 +14,19 @@ export interface OwnedCard {
   xp: number
 }
 
+/** One slot of the current shop stock. `sold` stays true until a restock. */
+export interface ShopOffer {
+  cardId: string
+  price: number
+  sold: boolean
+}
+
+/** Shop stock and the seed that produced it. Gold itself lives on MetaState. */
+export interface ShopState {
+  seed: number
+  offers: ShopOffer[]
+}
+
 /**
  * Persisted snapshot of a run. The round is duplicated at the top level so a
  * loader can verify that the snapshot really is the resolved dungeon state.
@@ -35,6 +48,11 @@ export interface MetaState {
   unlockedBosses: string[]
   squad: (string | null)[]
   run: MetaRun | null
+  /**
+   * Persisted shop stock. Optional so saves from before T-13 still load;
+   * `economy.ensureShop` initializes it on first use.
+   */
+  shop?: ShopState
 }
 
 export interface StorageLike {
@@ -517,6 +535,29 @@ function validateOwned(value: unknown): string | null {
   return null
 }
 
+function validateShop(value: unknown): string | null {
+  if (!isRecord(value)) return 'shop must be an object'
+  if (!isFiniteNumber(value.seed)) return 'shop.seed must be a finite number'
+  if (!Array.isArray(value.offers)) return 'shop.offers must be an array'
+
+  const seen = new Set<string>()
+
+  for (let index = 0; index < value.offers.length; index += 1) {
+    const offer = value.offers[index]
+    const path = `shop.offers[${index}]`
+    if (!isRecord(offer)) return `${path} must be an object`
+    if (!isNonEmptyString(offer.cardId)) return `${path}.cardId must be a non-empty string`
+    if (seen.has(offer.cardId)) return `${path}.cardId duplicates a shop offer`
+    if (!isNonNegativeInteger(offer.price)) {
+      return `${path}.price must be a non-negative integer`
+    }
+    if (!isBoolean(offer.sold)) return `${path}.sold must be a boolean`
+    seen.add(offer.cardId)
+  }
+
+  return null
+}
+
 function validateSquad(value: unknown, owned: Set<string>): string | null {
   if (!Array.isArray(value)) return 'squad must be an array'
   if (value.length !== balance.starter.squad.length) {
@@ -552,6 +593,11 @@ export function validateMetaState(value: unknown): string | null {
 
   const bosses = validateStringArray(value.unlockedBosses, 'unlockedBosses')
   if (bosses) return bosses
+
+  if (value.shop !== undefined) {
+    const shop = validateShop(value.shop)
+    if (shop) return shop
+  }
 
   if (value.run !== null) {
     return validateRun(value.run)

@@ -107,6 +107,7 @@ export interface EconomyConfig {
   swapFactionCost: number
   tournamentBetPerRound: number
   cardPriceRange: number[]
+  shopSize: number
   stoneCostLevel2: number
   stoneCostLevel3: number
 }
