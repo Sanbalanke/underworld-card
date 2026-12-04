@@ -273,6 +273,24 @@ describe('dungeon rewards and outcomes', () => {
     expect(state.stones).toBe(5)
   })
 
+  it('applies the failure penalty to every card in the squad, even those that did not fight', () => {
+    const state = createNewGame()
+    for (const card of state.owned) card.xp = 50
+    const before = new Map(state.owned.map((card) => [card.cardId, card.xp]))
+    const run = startRun(squadRunCards(state.squad, state.owned), firstDungeon.id)
+    state.run = run
+    run.dungeon.eliminated = run.dungeon.cards.map((card) => card.cardId)
+    run.dungeon.finished = true
+
+    const resolution = resolveRun(state, run, 'failed')
+
+    expect(resolution.xp).toHaveLength(run.dungeon.cards.length)
+    for (const delta of resolution.xp) {
+      expect(delta.delta).toBe(balance.xp.failPenalty)
+      expect(delta.xpAfter).toBe((before.get(delta.cardId) ?? 0) + balance.xp.failPenalty)
+    }
+  })
+
   it('detects the boss clear, the all-eliminated failure and the evacuation window', () => {
     const state = createNewGame()
     const cleared = preparedRun(

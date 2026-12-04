@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { MetaStore } from '../engine/meta.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
+import { MENU_PANEL, MENU_SUBTITLE, MENU_TITLE, menuPanelRect } from './menuLayout.ts'
 import { L, VIEW } from './layout.ts'
 import {
   ONBOARDING_TIPS,
@@ -45,23 +46,30 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private buildBackground(): void {
+    const panel = menuPanelRect()
     this.add.rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, L.color.bg)
     this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2, 1140, 760, L.color.surface)
+      .rectangle(
+        panel.x + panel.width / 2,
+        panel.y + panel.height / 2,
+        MENU_PANEL.width,
+        MENU_PANEL.height,
+        L.color.surface,
+      )
       .setStrokeStyle(2, L.color.line)
   }
 
   private buildTitle(): void {
     this.add
-      .text(VIEW.W / 2, 150, 'Underworld Card', {
+      .text(VIEW.W / 2, MENU_TITLE.y, 'Underworld Card', {
         fontFamily: L.family.serif,
-        fontSize: '64px',
+        fontSize: `${MENU_TITLE.fontSize}px`,
         color: colorToCss(L.color.gold),
       })
       .setOrigin(0.5)
 
     this.add
-      .text(VIEW.W / 2, 214, 'Мета-цикл: отряд, коллекция, магазин и подземелья', {
+      .text(VIEW.W / 2, MENU_SUBTITLE.y, 'Мета-цикл: отряд, коллекция, магазин и подземелья', {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.dim),

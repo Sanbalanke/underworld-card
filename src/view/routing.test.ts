@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadDungeonDefinitions, startRun } from '../engine/dungeonMeta.ts'
+import { loadDungeonDefinitions, resolveRun, startRun } from '../engine/dungeonMeta.ts'
 import { createNewGame } from '../engine/meta.ts'
 import { squadRunCards } from '../engine/squad.ts'
 import {
@@ -70,6 +70,24 @@ describe('menu run action', () => {
     expect(action?.label).toContain('Продолжить забег')
     expect(action?.label).toContain('5')
     expect(action?.target).toBe(SCENES.dungeon)
+  })
+
+  it('hides continue after a failed run clears the active snapshot', () => {
+    const state = createNewGame()
+    const run = startRun(
+      squadRunCards(state.squad, state.owned),
+      loadDungeonDefinitions()[0].id,
+    )
+    state.run = run
+    run.dungeon.eliminated = run.dungeon.cards.map((card) => card.cardId)
+    run.dungeon.finished = true
+
+    resolveRun(state, run, 'failed')
+
+    const action = menuActions(state).find((item) => item.id === 'dungeon')
+    expect(state.run).toBeNull()
+    expect(activeRunRound(state)).toBeNull()
+    expect(action?.label).toBe('→ Новый забег')
   })
 })
 

@@ -34,6 +34,7 @@ import {
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
+import { runResultView } from './dungeonResults.ts'
 import { L, VIEW } from './layout.ts'
 import { CLASS_LABELS, FACTION_LABELS, colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
@@ -484,18 +485,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private showResults(resolution: RunResolution): void {
-    const title =
-      resolution.outcome === 'cleared'
-        ? 'Босс повержен'
-        : resolution.outcome === 'evacuated'
-          ? 'Эвакуация'
-          : 'Забег провален'
-    const subtitle =
-      resolution.outcome === 'cleared'
-        ? 'Подземелье пройдено'
-        : resolution.outcome === 'evacuated'
-          ? 'Отряд выбрался после 9-го раунда'
-          : 'Отряд потерян'
+    const view = runResultView(resolution.outcome)
 
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
@@ -505,7 +495,7 @@ export class DungeonScene extends Phaser.Scene {
       .setStrokeStyle(3, resolution.outcome === 'failed' ? L.color.danger : L.color.gold)
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 330, title, {
+      .text(VIEW.W / 2, VIEW.H / 2 - 330, view.title, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(
@@ -514,7 +504,7 @@ export class DungeonScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 286, subtitle, {
+      .text(VIEW.W / 2, VIEW.H / 2 - 286, view.subtitle, {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.dim),
@@ -525,7 +515,7 @@ export class DungeonScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 226,
-        `Золото: +${resolution.gold}`,
+        `Золото: ${resolution.gold > 0 ? '+' : ''}${resolution.gold}`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
@@ -539,7 +529,7 @@ export class DungeonScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 190,
-        `Камни: +${resolution.stones} ◆`,
+        `Камни: ${resolution.stones > 0 ? '+' : ''}${resolution.stones} ◆`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
@@ -580,8 +570,18 @@ export class DungeonScene extends Phaser.Scene {
         .setOrigin(0.5)
     })
 
-    this.textButton(VIEW.W / 2 - 140, VIEW.H / 2 + 270, 260, 58, 'В коллекцию', 'collection', true)
-    this.textButton(VIEW.W / 2 + 140, VIEW.H / 2 + 270, 260, 58, '→ Отряд', 'squad', false)
+    view.actions.forEach((action, index) => {
+      const offset = (index - (view.actions.length - 1) / 2) * 280
+      this.textButton(
+        VIEW.W / 2 + offset,
+        VIEW.H / 2 + 270,
+        260,
+        58,
+        action.label,
+        action.scene,
+        action.primary,
+      )
+    })
   }
 
   private textButton(

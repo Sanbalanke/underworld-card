@@ -1,4 +1,10 @@
 import Phaser from 'phaser'
+import {
+  CARD_NAME_PLATE,
+  cardNameMaxWidth,
+  cardNamePlateRect,
+  ellipsize,
+} from './cardLayout.ts'
 import { L } from './layout.ts'
 import { FACTION_COLORS } from './presentation.ts'
 
@@ -67,8 +73,25 @@ export class CardView extends Phaser.GameObjects.Container {
 
     this.emblem(g, vm.cls, W / 2, 180, 1.5, col)
 
-    g.fillStyle(L.color.bg, 0.8); g.fillRoundedRect(18, 18, 130, 26, 6)
-    this.txt(28, 31, vm.name, L.font.cardName, L.color.ink, L.family.serif, 0)
+    const plate = cardNamePlateRect()
+    g.fillStyle(L.color.bg, 0.8)
+    g.fillRoundedRect(plate.x, plate.y, plate.width, plate.height, 6)
+    const name = this.txt(
+      plate.x + CARD_NAME_PLATE.padding,
+      plate.y + plate.height / 2,
+      vm.name,
+      L.font.cardName,
+      L.color.ink,
+      L.family.serif,
+      0,
+    )
+    name.setOrigin(0, 0.5)
+    name.setText(
+      ellipsize(vm.name, cardNameMaxWidth(), (value) => {
+        name.setText(value)
+        return name.width
+      }),
+    )
 
     const fx = W - 42, fy = 42
     if (vm.traitActive && !vm.locked) {
