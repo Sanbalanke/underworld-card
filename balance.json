@@ -1,5 +1,5 @@
 {
-  "combat": { "tickMs": 800, "tieBreak": "enemyDiesFirst", "defaultSeed": 42 },
+  "combat": { "tickMs": 800, "order": "playerFirst", "defaultSeed": 42 },
   "matrix": {
     "warrior": { "warrior": 1.0, "archer": 0.8, "mage": 1.0, "rider": 1.2, "boss": 0.75 },
     "archer":  { "warrior": 0.8, "archer": 1.0, "mage": 1.2, "rider": 1.0, "boss": 0.75 },

@@ -39,8 +39,8 @@ describe('summarizeCombat', () => {
     expect(summary!.winnerName).toBe('Игрок')
     expect(summary!.ticks).toBe(1)
     expect(summary!.rows).toEqual([
-      { side: 'player', name: 'Игрок', dealt: 50, effective: 10, taken: 1 },
-      { side: 'enemy', name: 'Враг', dealt: 1, effective: 1, taken: 10 },
+      { side: 'player', name: 'Игрок', dealt: 50, effective: 10, taken: 0 },
+      { side: 'enemy', name: 'Враг', dealt: 0, effective: 0, taken: 10 },
     ])
   })
 

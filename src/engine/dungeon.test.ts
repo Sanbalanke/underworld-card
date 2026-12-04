@@ -37,7 +37,7 @@ function enemy(overrides: Partial<Combatant> = {}): Combatant {
 
 describe('dungeon rounds', () => {
   it('carries remaining hp across three rounds for a surviving card', () => {
-    const state = createDungeon([card({ cardId: 'a', atk: 1000 })])
+    const state = createDungeon([card({ cardId: 'a', atk: 600 })])
     const toughEnemy = () => enemy({ atk: 10, maxHp: 1000, hp: 1000 })
 
     playDungeonRound(state, 'a', toughEnemy())
@@ -75,7 +75,7 @@ describe('dungeon rounds', () => {
     expect(state.stats.b.fights).toBe(1)
   })
 
-  it('eliminates a card that dies on the same tick it wins the tie-break', () => {
+  it('keeps a card that lands the lethal strike before the reply', () => {
     const state = createDungeon([
       card({ cardId: 'a', atk: 1000, maxHp: 10 }),
       card({ cardId: 'b', atk: 1000 }),
@@ -83,14 +83,26 @@ describe('dungeon rounds', () => {
 
     const first = playDungeonRound(state, 'a', enemy({ atk: 1000, maxHp: 10, hp: 10 }))
     expect(first.winner).toBe('player')
-    expect(first.hpAfter).toBe(0)
-    expect(state.eliminated).toContain('a')
-    expect(state.stats.a.died).toBe(true)
-    expect(state.activeCardId).toBeNull()
+    expect(first.hpAfter).toBe(10)
+    expect(state.eliminated).not.toContain('a')
+    expect(state.activeCardId).toBe('a')
 
     const second = playDungeonRound(state, 'b', enemy({ atk: 1, maxHp: 1000, hp: 1000 }))
     expect(second.hpBefore).toBe(100)
     expect(second.winner).toBe('player')
+  })
+
+  it('eliminates a card killed by the enemy strike', () => {
+    const state = createDungeon([
+      card({ cardId: 'a', atk: 5, maxHp: 10 }),
+      card({ cardId: 'b', atk: 1000 }),
+    ])
+
+    const first = playDungeonRound(state, 'a', enemy({ atk: 1000, maxHp: 1000, hp: 1000 }))
+    expect(first.winner).toBe('enemy')
+    expect(first.hpAfter).toBe(0)
+    expect(state.eliminated).toContain('a')
+    expect(state.activeCardId).toBeNull()
   })
 
   it('rejects unknown and eliminated cards', () => {
@@ -137,7 +149,7 @@ describe('dungeon artifacts', () => {
     const result = playDungeonRound(
       state,
       'a',
-      enemy({ atk: 40, maxHp: 1000, hp: 1000 }),
+      enemy({ atk: 40, maxHp: 2000, hp: 2000 }),
     )
 
     expect(result.hpAfter).toBe(80)
@@ -153,7 +165,7 @@ describe('dungeon artifacts', () => {
     const result = playDungeonRound(
       state,
       'a',
-      enemy({ atk: 40, maxHp: 1000, hp: 1000 }),
+      enemy({ atk: 40, maxHp: 2000, hp: 2000 }),
     )
 
     expect(state.cards[0].maxHp).toBe(115)
@@ -172,7 +184,7 @@ describe('dungeon artifacts', () => {
       enemy({ atk: 10, maxHp: 100, hp: 100 }),
     )
 
-    expect(result.combat.player.hp).toBe(80)
+    expect(result.combat.player.hp).toBe(90)
     expect(result.combat.enemy.hp).toBe(0)
     expect(result.combat.events).toContainEqual({
       type: 'thorns',

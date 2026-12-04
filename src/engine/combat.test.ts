@@ -58,17 +58,26 @@ describe('createCombat', () => {
 })
 
 describe('tick', () => {
-  it('exchanges damage simultaneously', () => {
+  it('alternates single strikes and the player strikes first', () => {
     const state = createCombat(fighter(), fighter())
+
+    tick(state)
+    expect(state.player.hp).toBe(100)
+    expect(state.enemy.hp).toBe(90)
+    expect(hitsOf(state)).toHaveLength(1)
+    expect(hitsOf(state)[0].src).toBe('player')
+
     tick(state)
     expect(state.player.hp).toBe(90)
     expect(state.enemy.hp).toBe(90)
-    expect(hitsOf(state)).toHaveLength(2)
+    expect(hitsOf(state).map((event) => event.src)).toEqual(['player', 'enemy'])
   })
 
-  it('applies the class matrix', () => {
+  it('applies the class matrix on each side strike', () => {
     const state = createCombat(fighter({ cls: 'warrior' }), fighter({ cls: 'mage' }))
     tick(state)
+    tick(state)
+
     const [playerHit, enemyHit] = hitsOf(state)
     expect(playerHit.dmg).toBe(10)
     expect(enemyHit.dmg).toBe(12)
@@ -93,6 +102,16 @@ describe('tick', () => {
     expect(state.stats.enemy.taken).toBe(5)
   })
 
+  it('ends the fight on a lethal strike before the reply', () => {
+    const state = createCombat(fighter({ atk: 100 }), fighter({ atk: 100, hp: 5 }))
+    tick(state)
+
+    expect(state.winner).toBe('player')
+    expect(state.player.hp).toBe(100)
+    expect(hitsOf(state)).toHaveLength(1)
+    expect(deathsOf(state)).toEqual([{ type: 'death', side: 'enemy' }])
+  })
+
   it('emits hit events with evade and crit flags disabled', () => {
     const state = createCombat(fighter(), fighter())
     tick(state)
@@ -110,13 +129,24 @@ describe('tick', () => {
   })
 })
 
-describe('tie-break', () => {
-  it('declares the enemy dead first when both die on the same tick', () => {
+describe('strike order', () => {
+  it('lets the enemy strike only after surviving the player blow', () => {
     const state = createCombat(fighter({ hp: 5 }), fighter({ hp: 5 }))
     tick(state)
+
     expect(state.winner).toBe('player')
-    expect(deathsOf(state).map((event) => event.side)).toEqual(['enemy', 'player'])
-    expect(state.events.at(-1)).toMatchObject({ type: 'combatEnd', winner: 'player' })
+    expect(state.player.hp).toBe(5)
+    expect(hitsOf(state).map((event) => event.src)).toEqual(['player'])
+  })
+
+  it('ends the fight on the enemy lethal strike before the next player blow', () => {
+    const state = createCombat(fighter({ atk: 1, hp: 5 }), fighter({ atk: 100 }))
+    tick(state)
+    tick(state)
+
+    expect(state.winner).toBe('enemy')
+    expect(hitsOf(state).map((event) => event.src)).toEqual(['player', 'enemy'])
+    expect(state.tick).toBe(2)
   })
 })
 
@@ -135,13 +165,14 @@ describe('horde trait', () => {
     expect(hitsOf(state)[0].dmg).toBe(15)
   })
 
-  it('recalculates the bonus every tick', () => {
+  it('recalculates the bonus before each of its own strikes', () => {
     const state = createCombat(fighter({ atk: 10, hp: 50 }), fighter({ atk: 15 }), {
       playerTraits: ['horde'],
     })
     tick(state)
-    expect(state.player.hp).toBe(35)
     tick(state)
+    tick(state)
+    expect(state.player.hp).toBe(35)
     const playerHits = hitsOf(state).filter((event) => event.src === 'player')
     expect(playerHits.map((event) => event.dmg)).toEqual([15, 16])
   })
@@ -204,27 +235,35 @@ describe('demon trait', () => {
 })
 
 describe('darkness trait', () => {
-  it('revives once per combat at the configured hp percent', () => {
+  it('revives once at the lethal strike and the fight continues', () => {
     const state = createCombat(fighter({ atk: 100 }), fighter({ atk: 100 }), {
       playerTraits: ['darkness'],
       enemyTraits: ['darkness'],
     })
+
+    tick(state)
+    expect(revivesOf(state).map((event) => event.side)).toEqual(['enemy'])
+    expect(revivesOf(state)[0].hp).toBe(50)
+    expect(state.enemy.hp).toBe(50)
+    expect(state.player.hp).toBe(100)
+
     tick(state)
     expect(revivesOf(state).map((event) => event.side)).toEqual(['enemy', 'player'])
-    expect(revivesOf(state)[0].hp).toBe(50)
+    expect(state.player.hp).toBe(50)
 
     tick(state)
     expect(state.winner).toBe('player')
     expect(revivesOf(state)).toHaveLength(2)
-    expect(deathsOf(state)).toHaveLength(2)
+    expect(deathsOf(state)).toEqual([{ type: 'death', side: 'enemy' }])
   })
 })
 
 describe('thorns artifact', () => {
-  it('reflects damage back to the attacker', () => {
+  it('reflects damage back to the attacker on the owner strike', () => {
     const state = createCombat(fighter({ atk: 10 }), fighter({ atk: 10 }), {
       playerArtifacts: ['thorns'],
     })
+    tick(state)
     tick(state)
 
     expect(state.player.hp).toBe(90)
@@ -242,6 +281,7 @@ describe('thorns artifact', () => {
       playerArtifacts: ['thorns'],
       enemyArtifacts: ['thorns'],
     })
+    tick(state)
     tick(state)
 
     expect(state.player.hp).toBe(89)

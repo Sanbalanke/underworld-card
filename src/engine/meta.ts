@@ -334,6 +334,9 @@ function validateCombatState(value: unknown, path: string): string | null {
   if (!isFiniteNumber(value.seed)) return `${path}.seed must be a finite number`
   if (!isFiniteNumber(value.rngSeed)) return `${path}.rngSeed must be a finite number`
   if (!isNonNegativeInteger(value.tick)) return `${path}.tick must be a non-negative integer`
+  if (value.turn !== undefined && !isSide(value.turn)) {
+    return `${path}.turn must be a side`
+  }
 
   const player = validateCombatant(value.player, `${path}.player`)
   if (player) return player

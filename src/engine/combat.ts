@@ -57,6 +57,8 @@ export interface CombatState {
   seed: number
   rngSeed: number
   tick: number
+  /** Next side to strike. Optional for pre-C-01 saves, whose fights ended. */
+  turn?: Side
   player: Combatant
   enemy: Combatant
   traits: Record<Side, Faction[]>
@@ -199,6 +201,7 @@ export function createCombat(
     seed,
     rngSeed: seed,
     tick: 0,
+    turn: 'player',
     player: cloneCombatant(player),
     enemy: cloneCombatant(enemy),
     traits: {
@@ -227,80 +230,63 @@ export function createCombat(
   return state
 }
 
+function strikeDeaths(state: CombatState, attacker: Side, defender: Side): void {
+  resolveSide(state, defender)
+  if (state.dead[defender]) {
+    finish(state, attacker)
+    return
+  }
+
+  resolveSide(state, attacker)
+  if (state.dead[attacker]) finish(state, defender)
+}
+
 export function tick(state: CombatState): void {
   if (state.winner) return
 
   state.tick += 1
 
-  const playerDamage = damageOf(state, 'player')
-  const enemyDamage = damageOf(state, 'enemy')
-  const playerEffective = Math.min(playerDamage, Math.max(state.enemy.hp, 0))
-  const enemyEffective = Math.min(enemyDamage, Math.max(state.player.hp, 0))
+  const attacker: Side = state.turn ?? 'player'
+  const defender = opposite(attacker)
+  const damage = damageOf(state, attacker)
+  const effective = Math.min(damage, Math.max(state[defender].hp, 0))
 
-  state.enemy.hp -= playerEffective
-  state.player.hp -= enemyEffective
+  state[defender].hp -= effective
 
-  state.stats.player.dealt += playerDamage
-  state.stats.player.effective += playerEffective
-  state.stats.player.taken += enemyEffective
-  state.stats.enemy.dealt += enemyDamage
-  state.stats.enemy.effective += enemyEffective
-  state.stats.enemy.taken += playerEffective
+  state.stats[attacker].dealt += damage
+  state.stats[attacker].effective += effective
+  state.stats[defender].taken += effective
 
   state.events.push({
     type: 'hit',
-    src: 'player',
-    dst: 'enemy',
-    dmg: playerDamage,
-    eff: playerEffective,
-    evade: false,
-    crit: false,
-  })
-  state.events.push({
-    type: 'hit',
-    src: 'enemy',
-    dst: 'player',
-    dmg: enemyDamage,
-    eff: enemyEffective,
+    src: attacker,
+    dst: defender,
+    dmg: damage,
+    eff: effective,
     evade: false,
     crit: false,
   })
 
-  const playerReflect = reflectDamage(playerEffective, state.artifacts.enemy)
-  const enemyReflect = reflectDamage(enemyEffective, state.artifacts.player)
-  const playerReflectEff = Math.min(playerReflect, Math.max(state.player.hp, 0))
-  const enemyReflectEff = Math.min(enemyReflect, Math.max(state.enemy.hp, 0))
+  // Thorns belong to the side that was struck and answer immediately.
+  const reflect = reflectDamage(effective, state.artifacts[defender])
+  const reflectEffective = Math.min(reflect, Math.max(state[attacker].hp, 0))
 
-  state.player.hp -= playerReflectEff
-  state.enemy.hp -= enemyReflectEff
-
-  if (playerReflect > 0) {
-    state.stats.enemy.dealt += playerReflect
-    state.stats.enemy.effective += playerReflectEff
-    state.stats.player.taken += playerReflectEff
+  if (reflect > 0) {
+    state[attacker].hp -= reflectEffective
+    state.stats[defender].dealt += reflect
+    state.stats[defender].effective += reflectEffective
+    state.stats[attacker].taken += reflectEffective
     state.events.push({
       type: 'thorns',
-      src: 'enemy',
-      dst: 'player',
-      dmg: playerReflect,
-      eff: playerReflectEff,
+      src: defender,
+      dst: attacker,
+      dmg: reflect,
+      eff: reflectEffective,
     })
   }
 
-  if (enemyReflect > 0) {
-    state.stats.player.dealt += enemyReflect
-    state.stats.player.effective += enemyReflectEff
-    state.stats.enemy.taken += enemyReflectEff
-    state.events.push({
-      type: 'thorns',
-      src: 'player',
-      dst: 'enemy',
-      dmg: enemyReflect,
-      eff: enemyReflectEff,
-    })
-  }
-
-  resolveDeaths(state)
+  strikeDeaths(state, attacker, defender)
+  if (!state.winner) state.turn = defender
 }
 
 export function runCombat(

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import rawBalance from '../../balance.json'
 import {
   CANCELLED_BY,
+  COMBAT_ORDERS,
   POT_PAYOUTS,
   ROTATIONS,
-  TIE_BREAKS,
   balance,
   loadBalance,
 } from './balance.ts'
@@ -34,7 +34,7 @@ describe('balance config', () => {
   it('reads combat settings from the config', () => {
     expect(balance.combat.tickMs).toBe(rawBalance.combat.tickMs)
     expect(balance.combat.defaultSeed).toBe(rawBalance.combat.defaultSeed)
-    expect(TIE_BREAKS).toContain(balance.combat.tieBreak)
+    expect(COMBAT_ORDERS).toContain(balance.combat.order)
   })
 
   it('has a full square class matrix', () => {

@@ -46,7 +46,7 @@ describe('relay 2v2', () => {
     expect(result.stats.a1).toMatchObject({ fights: 1, died: false })
   })
 
-  it('replaces a tie-break winner that also died with the next fresh fighter', () => {
+  it('keeps a fighter that lands the lethal strike without taking the reply', () => {
     const result = runRelay(
       [card({ cardId: 'a1', atk: 1000, maxHp: 10 }), card({ cardId: 'a2', atk: 1000 })],
       [
@@ -58,16 +58,16 @@ describe('relay 2v2', () => {
     expect(result.winner).toBe('player')
     expect(result.duels).toHaveLength(2)
     expect(result.duels[0].winner).toBe('player')
-    expect(result.duels.map((duel) => duel.playerEntryHp)).toEqual([10, 100])
-    expect(result.stats.a1).toMatchObject({ fights: 1, died: true })
-    expect(result.stats.a2).toMatchObject({ fights: 1, died: false })
+    expect(result.duels.map((duel) => duel.playerEntryHp)).toEqual([10, 10])
+    expect(result.stats.a1).toMatchObject({ fights: 2, died: false })
+    expect(result.stats.a2.fights).toBe(0)
   })
 
   it('keeps the winner on the field with the remaining hp', () => {
     const result = runRelay(
       [card({ cardId: 'a1', atk: 1000 })],
       [
-        card({ cardId: 'b1', atk: 30, hp: 100 }),
+        card({ cardId: 'b1', atk: 30, maxHp: 1500, hp: 1500 }),
         card({ cardId: 'b2', atk: 1, hp: 100 }),
       ],
     )
@@ -77,7 +77,7 @@ describe('relay 2v2', () => {
     expect(result.duels[0].playerEntryHp).toBe(100)
     expect(result.duels[1].playerEntryHp).toBe(70)
     expect(result.duels[1].enemyEntryHp).toBe(100)
-    expect(result.stats.a1).toMatchObject({ fights: 2, damageTaken: 31, died: false })
+    expect(result.stats.a1).toMatchObject({ fights: 2, damageTaken: 30, died: false })
   })
 })
 
@@ -104,7 +104,7 @@ describe('relay 3v3', () => {
     expect(result.winner).toBe('player')
     expect(result.duels).toHaveLength(3)
     expect(result.duels.map((duel) => duel.enemyCardId)).toEqual(['b1', 'b2', 'b3'])
-    expect(result.duels.map((duel) => duel.playerEntryHp)).toEqual([100, 90, 80])
+    expect(result.duels.map((duel) => duel.playerEntryHp)).toEqual([100, 100, 100])
   })
 })
 
@@ -141,7 +141,7 @@ describe('relay artifacts', () => {
     const result = runRelay(
       [card({ cardId: 'a1', atk: 1000 })],
       [
-        card({ cardId: 'b1', atk: 10, hp: 100 }),
+        card({ cardId: 'b1', atk: 10, maxHp: 1500, hp: 1500 }),
         card({ cardId: 'b2', atk: 10, hp: 100 }),
       ],
       { playerArtifacts: ['vitality'] },
@@ -158,7 +158,7 @@ describe('relay artifacts', () => {
       { playerArtifacts: ['thorns'] },
     )
 
-    expect(result.duels[0].combat.player.hp).toBe(80)
+    expect(result.duels[0].combat.player.hp).toBe(90)
     expect(result.duels[0].combat.events).toContainEqual({
       type: 'thorns',
       src: 'player',

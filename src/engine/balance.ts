@@ -1,19 +1,19 @@
 import rawBalance from '../../balance.json'
 import type { CombatClass, Faction } from './types.ts'
 
-export const TIE_BREAKS = ['enemyDiesFirst'] as const
+export const COMBAT_ORDERS = ['playerFirst'] as const
 export const POT_PAYOUTS = ['winAllThree'] as const
 export const ROTATIONS = ['benchedUntilAllOthersFought'] as const
 export const CANCELLED_BY = ['death', 'demonMirror'] as const
 
-export type TieBreak = (typeof TIE_BREAKS)[number]
+export type CombatOrder = (typeof COMBAT_ORDERS)[number]
 export type PotPayout = (typeof POT_PAYOUTS)[number]
 export type Rotation = (typeof ROTATIONS)[number]
 export type CancelReason = (typeof CANCELLED_BY)[number]
 
 export interface CombatConfig {
   tickMs: number
-  tieBreak: string
+  order: string
   defaultSeed: number
 }
 

@@ -198,7 +198,7 @@ describe('meta run persistence', () => {
     expect(reloaded.warning).toBeNull()
     expect(reloaded.state.run?.round).toBe(2)
     expect(reloaded.state.run?.dungeon.round).toBe(2)
-    expect(reloaded.state.run?.dungeon.cards.find((item) => item.cardId === 'a')?.hp).toBe(99)
+    expect(reloaded.state.run?.dungeon.cards.find((item) => item.cardId === 'a')?.hp).toBe(100)
 
     const resumed = reloaded.state.run!.dungeon
     const next = playDungeonRound(resumed, 'b', enemy())
