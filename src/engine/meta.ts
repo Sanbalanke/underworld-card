@@ -53,6 +53,11 @@ export interface MetaState {
    * `economy.ensureShop` initializes it on first use.
    */
   shop?: ShopState
+  /**
+   * First-run hints are one-shot. Optional so pre-T-14 saves still load;
+   * a missing flag is treated as "not shown yet".
+   */
+  onboardingSeen?: boolean
 }
 
 export interface StorageLike {
@@ -104,6 +109,7 @@ export function createNewGame(): MetaState {
     unlockedBosses: [],
     squad: balance.starter.squad.map((cardId) => cardId),
     run: null,
+    onboardingSeen: false,
   }
 }
 
@@ -174,6 +180,7 @@ export class MetaStore {
   state: MetaState
   readonly storage: StorageLike
   readonly warning: string | null
+  private readonly saveListeners = new Set<() => void>()
 
   constructor(
     state: MetaState,
@@ -192,6 +199,15 @@ export class MetaStore {
 
   save(): void {
     saveGame(this.state, this.storage)
+    for (const listener of this.saveListeners) listener()
+  }
+
+  /** Notifies the view after each successful write; returns an unsubscribe. */
+  onSave(listener: () => void): () => void {
+    this.saveListeners.add(listener)
+    return () => {
+      this.saveListeners.delete(listener)
+    }
   }
 
   decide(decision: (state: MetaState) => void): void {
@@ -597,6 +613,10 @@ export function validateMetaState(value: unknown): string | null {
   if (value.shop !== undefined) {
     const shop = validateShop(value.shop)
     if (shop) return shop
+  }
+
+  if (value.onboardingSeen !== undefined && !isBoolean(value.onboardingSeen)) {
+    return 'onboardingSeen must be a boolean'
   }
 
   if (value.run !== null) {

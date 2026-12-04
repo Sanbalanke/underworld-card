@@ -11,7 +11,7 @@ import {
   xpProgress,
 } from './progression.ts'
 import type { RunCardStats } from './runStats.ts'
-import { levelFromXp } from './xp.ts'
+import { levelFromXp, xpFromDamage } from './xp.ts'
 
 const [level2At, level3At] = balance.xp.thresholds
 
@@ -212,6 +212,41 @@ describe('applyRunXp', () => {
 
     expect(survivor.xp).toBe(50)
     expect(dead.xp).toBe(50 + balance.xp.clearDeathPenalty)
+  })
+
+  it('adds fight XP from effective damage on top of outcome deltas', () => {
+    const game = createNewGame()
+    const survivor = owned(game, 'light-strazh')
+    const dead = owned(game, 'darkness-mechnik')
+    survivor.xp = 50
+    dead.xp = 50
+
+    const deltas = applyRunXp(
+      game.owned,
+      {
+        [survivor.cardId]: {
+          ...stats(survivor.cardId, false),
+          effectiveDamage: 170,
+        },
+        [dead.cardId]: {
+          ...stats(dead.cardId, true),
+          effectiveDamage: 45,
+        },
+      },
+      'cleared',
+    )
+
+    const survivorFightXp = xpFromDamage(170)
+    const deadFightXp = xpFromDamage(45)
+
+    expect(survivor.xp).toBe(
+      50 + survivorFightXp + balance.xp.bossSurvivorsBonus,
+    )
+    expect(dead.xp).toBe(50 + deadFightXp + balance.xp.clearDeathPenalty)
+    expect(deltas.map((delta) => delta.delta)).toEqual([
+      survivorFightXp + balance.xp.bossSurvivorsBonus,
+      deadFightXp + balance.xp.clearDeathPenalty,
+    ])
   })
 
   it('penalizes every run card on failure', () => {

@@ -3,7 +3,7 @@ import { loadCards } from './cards.ts'
 import type { MetaState, OwnedCard } from './meta.ts'
 import type { RunCardStats } from './runStats.ts'
 import { FACTIONS, type Card, type CardLevel, type Faction } from './types.ts'
-import { applyXpDelta, levelFloor } from './xp.ts'
+import { applyXpDelta, levelFloor, xpFromDamage } from './xp.ts'
 
 export type RunOutcome = 'cleared' | 'evacuated' | 'failed'
 
@@ -15,9 +15,9 @@ export interface RunXpDelta {
 }
 
 /**
- * End-of-run XP modifiers. Fight XP is already accumulated by the run layer;
- * this only applies the outcome deltas from balance.xp and never de-levels:
- * `applyXpDelta` keeps the card at or above its current level floor.
+ * End-of-run XP: fight XP from effective damage (`xp.ts`) plus the outcome
+ * modifiers from balance.xp. The total is applied once through `applyXpDelta`,
+ * so penalties never drop a card below the floor of its current level.
  */
 export function applyRunXp(
   owned: OwnedCard[],
@@ -30,14 +30,14 @@ export function applyRunXp(
     const card = owned.find((item) => item.cardId === stats.cardId)
     if (!card) continue
 
-    let delta = 0
+    let delta = xpFromDamage(stats.effectiveDamage)
 
     if (outcome === 'failed') {
-      delta = balance.xp.failPenalty
+      delta += balance.xp.failPenalty
     } else if (stats.died) {
-      delta = balance.xp.clearDeathPenalty
+      delta += balance.xp.clearDeathPenalty
     } else if (outcome === 'cleared') {
-      delta = balance.xp.bossSurvivorsBonus
+      delta += balance.xp.bossSurvivorsBonus
     }
 
     const before = card.xp

@@ -154,6 +154,26 @@ describe('meta save/load', () => {
     expect(loaded.state.gold).toBe(createNewGame().gold + 50)
     expect(loaded.state.stones).toBe(1)
   })
+
+  it('notifies save listeners so the view can show the autosave indicator', () => {
+    const storage = fakeStorage()
+    const store = new MetaStore(createNewGame(), storage)
+    let saved = 0
+    const unsubscribe = store.onSave(() => {
+      saved += 1
+    })
+
+    store.decide((state) => {
+      state.gold += 1
+    })
+    expect(saved).toBe(1)
+
+    unsubscribe()
+    store.decide((state) => {
+      state.gold += 1
+    })
+    expect(saved).toBe(1)
+  })
 })
 
 describe('meta run persistence', () => {

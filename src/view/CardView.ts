@@ -28,6 +28,26 @@ export class CardView extends Phaser.GameObjects.Container {
 
   refresh(vm: CardVM) { this.removeAll(true); this.texts = []; this.build(vm) }
 
+  /**
+   * Phaser offsets a container hit area by its display origin while the card
+   * graphics start at (0, 0). Without this correction the clickable rectangle
+   * sits up-left of the visible card and overlaps header navigation.
+   */
+  override setInteractive(
+    hitArea?: Phaser.Types.Input.InputConfiguration | Phaser.Geom.Rectangle,
+    callback?: Phaser.Types.Input.HitAreaCallback,
+    dropZone?: boolean,
+  ): this {
+    super.setInteractive(hitArea as never, callback, dropZone)
+
+    if (this.input?.hitArea instanceof Phaser.Geom.Rectangle) {
+      this.input.hitArea.x = this.displayOriginX
+      this.input.hitArea.y = this.displayOriginY
+    }
+
+    return this
+  }
+
   private txt(x: number, y: number, s: string, size: string, color: number, family: string = L.family.sans, origin = 0.5) {
     const t = this.scene.add.text(x, y, s, { fontFamily: family, fontSize: size, color: '#' + color.toString(16).padStart(6, '0') })
     t.setOrigin(origin); this.add(t); this.texts.push(t); return t

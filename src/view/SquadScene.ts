@@ -10,6 +10,7 @@ import {
 } from '../engine/squad.ts'
 import { FACTIONS, type Card, type CombatClass, type Faction } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
+import { attachAutosaveIndicator } from './autosave.ts'
 import { L, VIEW } from './layout.ts'
 import {
   CLASS_GLYPHS,
@@ -18,6 +19,7 @@ import {
   FACTION_LABELS,
   colorToCss,
 } from './presentation.ts'
+import { SCENES } from './routing.ts'
 
 const SLOT_SCALE = 0.7
 const SLOT_W = L.cardW * SLOT_SCALE
@@ -50,12 +52,13 @@ export class SquadScene extends Phaser.Scene {
   private cards: Card[] = []
 
   constructor() {
-    super('squad')
+    super(SCENES.squad)
   }
 
   create(): void {
     this.cards = loadCards()
     this.store = MetaStore.load()
+    attachAutosaveIndicator(this, this.store)
 
     if (
       selectedSlot !== null &&
@@ -89,8 +92,9 @@ export class SquadScene extends Phaser.Scene {
       },
     )
 
-    this.nav(L.margin + 360, 38, '→ Коллекция', 'collection')
-    this.nav(L.margin + 520, 38, '→ Бой', 'combat')
+    this.nav(L.margin + 200, 38, '→ Меню', SCENES.menu)
+    this.nav(L.margin + 360, 38, '→ Коллекция', SCENES.collection)
+    this.nav(L.margin + 520, 38, '→ Бой', SCENES.combat)
 
     if (this.store.warning) {
       this.add.text(L.margin, 104, this.store.warning, {
@@ -103,6 +107,7 @@ export class SquadScene extends Phaser.Scene {
   }
 
   private nav(x: number, y: number, label: string, scene: string): void {
+    // scene is a SceneKey from routing.ts; kept as string for Phaser's API.
     this.add
       .text(x, y, label, {
         fontFamily: L.family.sans,
@@ -323,7 +328,7 @@ export class SquadScene extends Phaser.Scene {
     if (complete) {
       button
         .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => this.scene.start('dungeon'))
+        .on('pointerdown', () => this.scene.start(SCENES.dungeon))
     }
   }
 

@@ -11,8 +11,10 @@ import {
 import { bannerFactions } from '../engine/squad.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
+import { attachAutosaveIndicator } from './autosave.ts'
 import { L, VIEW, gridX } from './layout.ts'
 import { CLASS_LABELS, FACTION_COLORS, FACTION_LABELS, colorToCss } from './presentation.ts'
+import { SCENES } from './routing.ts'
 
 const COLUMNS = 4
 const CARD_SCALE = 0.7
@@ -38,12 +40,13 @@ export class CollectionScene extends Phaser.Scene {
   private cards: Card[] = []
 
   constructor() {
-    super('collection')
+    super(SCENES.collection)
   }
 
   create(): void {
     this.cards = loadCards()
     this.store = MetaStore.load()
+    attachAutosaveIndicator(this, this.store)
 
     if (!focusedId || !this.cards.some((card) => card.id === focusedId)) {
       focusedId = this.store.state.owned[0]?.cardId ?? ''
@@ -74,7 +77,7 @@ export class CollectionScene extends Phaser.Scene {
         color: colorToCss(L.color.xp),
       })
       .setInteractive({ useHandCursor: true })
-    nav.on('pointerdown', () => this.scene.start('combat'))
+    nav.on('pointerdown', () => this.scene.start(SCENES.combat))
 
     const squadNav = this.add
       .text(L.margin + 340, 38, '→ Отряд', {
@@ -83,7 +86,25 @@ export class CollectionScene extends Phaser.Scene {
         color: colorToCss(L.color.xp),
       })
       .setInteractive({ useHandCursor: true })
-    squadNav.on('pointerdown', () => this.scene.start('squad'))
+    squadNav.on('pointerdown', () => this.scene.start(SCENES.squad))
+
+    const menuNav = this.add
+      .text(L.margin + 480, 38, '→ Меню', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
+      })
+      .setInteractive({ useHandCursor: true })
+    menuNav.on('pointerdown', () => this.scene.start(SCENES.menu))
+
+    const shopNav = this.add
+      .text(L.margin + 620, 38, '→ Магазин', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
+      })
+      .setInteractive({ useHandCursor: true })
+    shopNav.on('pointerdown', () => this.scene.start(SCENES.shop))
 
     const right = PANEL_X - L.margin
     this.add

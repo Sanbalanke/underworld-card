@@ -33,8 +33,10 @@ import {
 } from '../engine/squad.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
+import { attachAutosaveIndicator } from './autosave.ts'
 import { L, VIEW } from './layout.ts'
 import { CLASS_LABELS, FACTION_LABELS, colorToCss } from './presentation.ts'
+import { SCENES } from './routing.ts'
 
 const CARD_SCALE = 0.56
 const CARD_W = L.cardW * CARD_SCALE
@@ -62,13 +64,14 @@ export class DungeonScene extends Phaser.Scene {
   private busy = false
 
   constructor() {
-    super('dungeon')
+    super(SCENES.dungeon)
   }
 
   create(): void {
     this.cards = loadCards()
     this.definitions = loadDungeonDefinitions(this.cards)
     this.store = MetaStore.load()
+    attachAutosaveIndicator(this, this.store)
     this.busy = false
 
     const stored = this.store.state.run
@@ -115,8 +118,9 @@ export class DungeonScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    this.nav(L.margin + 460, 38, '→ Отряд', 'squad')
-    this.nav(L.margin + 600, 38, '→ Коллекция', 'collection')
+    this.nav(L.margin + 460, 38, '→ Отряд', SCENES.squad)
+    this.nav(L.margin + 600, 38, '→ Коллекция', SCENES.collection)
+    this.nav(L.margin + 760, 38, '→ Меню', SCENES.menu)
   }
 
   private nav(x: number, y: number, label: string, scene: string): void {

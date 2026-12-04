@@ -4,8 +4,10 @@ import { buyCard, ensureShop, listOffers, type ShopEntry } from '../engine/econo
 import { MetaStore } from '../engine/meta.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
+import { attachAutosaveIndicator } from './autosave.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
+import { SCENES } from './routing.ts'
 
 const CARD_SCALE = 0.78
 const CARD_W = L.cardW * CARD_SCALE
@@ -29,12 +31,13 @@ export class ShopScene extends Phaser.Scene {
   private cards: Card[] = []
 
   constructor() {
-    super('shop')
+    super(SCENES.shop)
   }
 
   create(): void {
     this.cards = loadCards()
     this.store = MetaStore.load()
+    attachAutosaveIndicator(this, this.store)
 
     // Persist the roll the first time the shop is opened, so the displayed
     // stock and the seed in MetaState always match.
@@ -58,8 +61,9 @@ export class ShopScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    this.nav(L.margin + 200, 38, '→ Коллекция', 'collection')
-    this.nav(L.margin + 360, 38, '→ Отряд', 'squad')
+    this.nav(L.margin + 200, 38, '→ Меню', SCENES.menu)
+    this.nav(L.margin + 360, 38, '→ Коллекция', SCENES.collection)
+    this.nav(L.margin + 520, 38, '→ Отряд', SCENES.squad)
 
     const right = VIEW.W - L.margin
     this.add

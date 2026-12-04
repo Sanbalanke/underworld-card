@@ -7,6 +7,7 @@ import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
 import { otherSpeed, tickDelay, type SideNames, type Speed } from './presentation.ts'
 import { summarizeCombat } from './results.ts'
+import { SCENES } from './routing.ts'
 
 const CARD_SCALE = 1.1
 const CARD_W = L.cardW * CARD_SCALE
@@ -33,7 +34,7 @@ export class CombatScene extends Phaser.Scene {
   private resultShown = false
 
   constructor() {
-    super('combat')
+    super(SCENES.combat)
   }
 
   create(): void {
@@ -83,7 +84,16 @@ export class CombatScene extends Phaser.Scene {
         color: '#4cc3ff',
       })
       .setInteractive({ useHandCursor: true })
-    nav.on('pointerdown', () => this.scene.start('collection'))
+    nav.on('pointerdown', () => this.scene.start(SCENES.collection))
+
+    const menuNav = this.add
+      .text(L.margin + 200, L.margin, '→ Меню', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: '#4cc3ff',
+      })
+      .setInteractive({ useHandCursor: true })
+    menuNav.on('pointerdown', () => this.scene.start(SCENES.menu))
 
     const button = this.add
       .rectangle(VIEW.W - L.margin - 100, L.margin + 8, 200, 44, L.color.overlay)
