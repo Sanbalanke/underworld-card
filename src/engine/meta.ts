@@ -5,7 +5,13 @@ import type { DungeonState } from './dungeon.ts'
 import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './types.ts'
 
 export const SAVE_KEY = 'underworld-card-save-v1'
-export const SAVE_VERSION = 1
+/** Schema bump: old saves predate the speed initiative and are discarded. */
+const PREVIOUS_SAVE_VERSION = 1
+export const SAVE_VERSION = PREVIOUS_SAVE_VERSION + 1
+
+/** Shown once when an old or broken save is discarded before a fresh start. */
+export const SAVE_RESET_WARNING =
+  'Старое сохранение несовместимо с новой боевой системой — начата новая игра'
 
 /** One owned card in the collection. Level starts at 1, XP starts at 0. */
 export interface OwnedCard {
@@ -131,7 +137,10 @@ export function saveGame(
   state: MetaState,
   storage: StorageLike = defaultStorage(),
 ): void {
-  storage.setItem(SAVE_KEY, JSON.stringify(state))
+  // Every write is stamped with the current schema, even if a caller kept a
+  // stale in-memory version around.
+  const snapshot = { ...state, version: SAVE_VERSION }
+  storage.setItem(SAVE_KEY, JSON.stringify(snapshot))
 }
 
 export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
@@ -139,8 +148,8 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
 
   try {
     raw = storage.getItem(SAVE_KEY)
-  } catch (error) {
-    return freshWithWarning(`Could not read save: ${messageOf(error)}`)
+  } catch {
+    return freshWithWarning(storage)
   }
 
   if (raw === null) {
@@ -150,24 +159,25 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
   try {
     const parsed: unknown = JSON.parse(raw)
     const error = validateMetaState(parsed)
-    if (error) {
-      return freshWithWarning(`Save is corrupted or incompatible (${error})`)
-    }
+    if (error) return freshWithWarning(storage)
     return { state: parsed as MetaState, warning: null }
-  } catch (error) {
-    return freshWithWarning(`Save is corrupted (${messageOf(error)})`)
+  } catch {
+    return freshWithWarning(storage)
   }
 }
 
-function freshWithWarning(reason: string): LoadResult {
+function freshWithWarning(storage: StorageLike): LoadResult {
+  // Old v1 runs (including stuck "all cards dead" ones) must never resume.
+  try {
+    storage.removeItem?.(SAVE_KEY)
+  } catch {
+    // A storage that cannot delete still gets a fresh in-memory game.
+  }
+
   return {
     state: createNewGame(),
-    warning: `${reason}. Starting a new game.`,
+    warning: SAVE_RESET_WARNING,
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /**
@@ -316,6 +326,9 @@ function validateCombatant(value: unknown, path: string): string | null {
   if (!isNonNegativeNumber(value.atk)) return `${path}.atk must be a non-negative number`
   if (!isPositiveNumber(value.maxHp)) return `${path}.maxHp must be a positive number`
   if (!isNonNegativeNumber(value.hp)) return `${path}.hp must be a non-negative number`
+  if (value.level !== undefined && !isPositiveInteger(value.level)) {
+    return `${path}.level must be a positive integer`
+  }
   return null
 }
 

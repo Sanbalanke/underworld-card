@@ -255,6 +255,7 @@ export function enemyCombatant(
     atk: stats.atk,
     maxHp: stats.hp,
     hp: stats.hp,
+    level: enemy.level,
   }
 }
 

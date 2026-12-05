@@ -32,6 +32,7 @@ export function freshCombatant(card: RunCard): Combatant {
     atk: card.atk,
     maxHp: card.maxHp,
     hp: card.maxHp,
+    level: card.level,
   }
 }
 

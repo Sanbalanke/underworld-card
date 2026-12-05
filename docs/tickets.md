@@ -6,8 +6,8 @@
 в `src/engine/` нет импортов Phaser и игровых формул во view; все числа из `balance.json`.
 
 Легенда статусов: ✅ DONE (закрыт, коммит указан) · ⏳ NEXT (в очереди) · 🔒 FULL (полная версия, не в прототипе).
-Порядок очереди: SPD-01 → T-15 → T-16 → ART-01 → UI-01 → QA-01 → DOC-01.
-Текущая база: 302 теста зелёные (26 файлов).
+Порядок очереди: T-15 → T-16 → ART-01 → UI-01 → QA-01 → DOC-01.
+Текущая база: 313 тестов зелёные (26 файлов).
 
 ---
 
@@ -103,7 +103,7 @@ combat.order:"playerFirst"; Тьма воскрешает в момент сме
 
 # Фаза P3 — скорость, турнир, баланс ⏳
 
-## SPD-01 Скорость карт и инициатива ⏳ NEXT
+## SPD-01 Скорость карт и инициатива ✅ DONE [SPD-01]
 Референс механики: speed-arena.html в корне.
 Engine: balance.json combat.classSpeed = {warrior:3, archer:6, mage:4, rider:8, boss:5};
 эффективная скорость = classSpeed[cls] + (level−1); при createCombat первый удар у более быстрого,
@@ -116,7 +116,7 @@ View: CardView пип скорости (молния+число) в нижнем
 Приёмка: npm test/build зелёные; пип скорости и баннер инициативы видны в данже и во вкладке «Бой».
 Коммит [SPD-01]; обновить combat-spec.md и DEVLOG.
 
-## T-15 Мета турнира + TournamentScene ⏳
+## T-15 Мета турнира + TournamentScene ⏳ NEXT
 Engine: tournamentMeta.ts поверх relay.ts. Арендные бойцы: уровни по раундам [1,2,3]
 (balance.tournament.borrowedLevelsByRound), только обычные классы (без боссов), случайный порядок (сид).
 Замены: random 50 / faction 100, по одному разу каждого типа за раунд (swapsPerRound).

@@ -1,5 +1,5 @@
 import { tick as advanceCombat, type CombatState } from '../engine/combat.ts'
-import { tickDelay, type Speed } from './presentation.ts'
+import { defaultSpeed, tickDelay, type Speed } from './presentation.ts'
 
 export interface CombatRunnerOptions {
   /** Base delay between strikes at 1x. */
@@ -28,7 +28,7 @@ export class CombatRunner {
   constructor(state: CombatState, options: CombatRunnerOptions) {
     this.state = state
     this.baseMs = options.tickMs
-    this.speed = options.speed ?? 1
+    this.speed = options.speed ?? defaultSpeed()
     this.onTick = options.onTick
     this.onFinish = options.onFinish
   }

@@ -15,6 +15,8 @@ export interface CombatConfig {
   tickMs: number
   order: string
   defaultSeed: number
+  speedOptions: number[]
+  classSpeed: Record<CombatClass, number>
 }
 
 export type MatrixRow = Record<CombatClass, number>

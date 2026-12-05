@@ -6,6 +6,7 @@ import { createDungeon, playDungeonRound } from './dungeon.ts'
 import {
   MetaStore,
   SAVE_KEY,
+  SAVE_RESET_WARNING,
   SAVE_VERSION,
   createMetaRun,
   createNewGame,
@@ -60,7 +61,7 @@ function enemy(overrides: Partial<Combatant> = {}): Combatant {
 }
 
 describe('meta save/load', () => {
-  it('round-trips a meta state through the v1 save slot', () => {
+  it('round-trips a meta state through the v2 save slot', () => {
     const storage = fakeStorage()
     const state = createNewGame()
     state.gold = 123
@@ -72,11 +73,30 @@ describe('meta save/load', () => {
     saveGame(state, storage)
 
     expect(SAVE_KEY).toBe('underworld-card-save-v1')
+    expect(SAVE_VERSION).toBe(2)
     expect(storage.data.has(SAVE_KEY)).toBe(true)
+
+    const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
+    expect(raw.version).toBe(SAVE_VERSION)
 
     const loaded = loadGame(storage)
     expect(loaded.warning).toBeNull()
     expect(loaded.state).toEqual(state)
+  })
+
+  it('stamps every write with the current save version', () => {
+    const storage = fakeStorage()
+    const state = createNewGame()
+    state.version = 1
+
+    saveGame(state, storage)
+
+    const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
+    expect(raw.version).toBe(2)
+
+    const loaded = loadGame(storage)
+    expect(loaded.warning).toBeNull()
+    expect(loaded.state.version).toBe(SAVE_VERSION)
   })
 
   it('starts a new game when the save slot is empty', () => {
@@ -230,37 +250,60 @@ describe('meta run persistence', () => {
   })
 })
 
-describe('meta corrupted saves', () => {
-  it('falls back to a fresh game with a warning on invalid JSON', () => {
-    const storage = fakeStorage({ [SAVE_KEY]: '{not json' })
-
+describe('meta save resets', () => {
+  function expectFreshReset(storage: ReturnType<typeof fakeStorage>) {
     const loaded = loadGame(storage)
 
     expect(loaded.state).toEqual(createNewGame())
-    expect(loaded.warning).toMatch(/corrupted/i)
-    expect(loaded.warning).toMatch(/starting a new game/i)
+    expect(loaded.warning).toBe(SAVE_RESET_WARNING)
+    expect(storage.data.has(SAVE_KEY)).toBe(false)
+    return loaded
+  }
+
+  it('discards an old v1 save with an active run', () => {
+    const dungeon = createDungeon([card({ cardId: 'a' }), card({ cardId: 'b' })])
+    const state = createNewGame()
+    state.version = 1
+    state.run = createMetaRun(dungeon)
+    const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
+
+    expectFreshReset(storage)
   })
 
-  it('falls back to a fresh game with a warning on an invalid shape', () => {
+  it('does not resume a stuck v1 run where every card is dead', () => {
+    const dungeon = createDungeon([card({ cardId: 'a' })])
+    dungeon.eliminated = ['a']
+    dungeon.finished = true
+    const state = createNewGame()
+    state.version = 1
+    state.run = createMetaRun(dungeon)
+    const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
+
+    const loaded = expectFreshReset(storage)
+    expect(loaded.state.run).toBeNull()
+    expect(loaded.state.owned).toEqual(createNewGame().owned)
+  })
+
+  it('starts fresh and removes the slot on invalid JSON', () => {
+    const storage = fakeStorage({ [SAVE_KEY]: '{not json' })
+
+    expectFreshReset(storage)
+  })
+
+  it('starts fresh and removes the slot on an invalid v2 shape', () => {
     const storage = fakeStorage({
       [SAVE_KEY]: JSON.stringify({ version: SAVE_VERSION, gold: 'lots' }),
     })
 
-    const loaded = loadGame(storage)
-
-    expect(loaded.state).toEqual(createNewGame())
-    expect(loaded.warning).toMatch(/corrupted or incompatible/i)
+    expectFreshReset(storage)
   })
 
-  it('falls back to a fresh game with a warning on an unsupported version', () => {
+  it('starts fresh and removes the slot on an unsupported version', () => {
     const storage = fakeStorage({
       [SAVE_KEY]: JSON.stringify({ ...createNewGame(), version: SAVE_VERSION + 1 }),
     })
 
-    const loaded = loadGame(storage)
-
-    expect(loaded.state).toEqual(createNewGame())
-    expect(loaded.warning).toMatch(/unsupported save version/i)
+    expectFreshReset(storage)
   })
 
   it('rejects duplicate owned cards', () => {
@@ -268,10 +311,7 @@ describe('meta corrupted saves', () => {
     state.owned.push({ ...state.owned[0] })
     const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
 
-    const loaded = loadGame(storage)
-
-    expect(loaded.warning).toMatch(/duplicates an owned card/i)
-    expect(loaded.state).toEqual(createNewGame())
+    expectFreshReset(storage)
   })
 
   it('rejects a squad with the wrong number of slots', () => {
@@ -279,10 +319,7 @@ describe('meta corrupted saves', () => {
     state.squad.pop()
     const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
 
-    const loaded = loadGame(storage)
-
-    expect(loaded.warning).toMatch(/9 slots/i)
-    expect(loaded.state).toEqual(createNewGame())
+    expectFreshReset(storage)
   })
 
   it('rejects a squad that references an unowned card', () => {
@@ -290,10 +327,7 @@ describe('meta corrupted saves', () => {
     state.squad[0] = 'not-owned'
     const storage = fakeStorage({ [SAVE_KEY]: JSON.stringify(state) })
 
-    const loaded = loadGame(storage)
-
-    expect(loaded.warning).toMatch(/unowned card/i)
-    expect(loaded.state).toEqual(createNewGame())
+    expectFreshReset(storage)
   })
 
   it('rejects a run snapshot whose round does not match the dungeon', () => {
@@ -304,7 +338,8 @@ describe('meta corrupted saves', () => {
 
     const loaded = MetaStore.load(storage)
 
-    expect(loaded.warning).toMatch(/corrupted or incompatible/i)
+    expect(loaded.warning).toBe(SAVE_RESET_WARNING)
     expect(loaded.state).toEqual(createNewGame())
+    expect(storage.data.has(SAVE_KEY)).toBe(false)
   })
 })

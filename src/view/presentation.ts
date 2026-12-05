@@ -1,8 +1,9 @@
+import { balance } from '../engine/balance.ts'
 import type { CombatEvent, Side } from '../engine/combat.ts'
 import type { CombatClass, Faction } from '../engine/types.ts'
 
-/** Playback speed of the combat view. */
-export type Speed = 1 | 2
+/** Playback speed of the combat view; the allowed values come from balance.json. */
+export type Speed = number
 
 export type SideNames = Record<Side, string>
 
@@ -52,8 +53,18 @@ export function tickDelay(baseMs: number, speed: Speed): number {
   return baseMs / speed
 }
 
+export function defaultSpeed(): Speed {
+  return balance.combat.speedOptions[0] ?? 1
+}
+
+/** Cycles through `combat.speedOptions`, falling back to the first option. */
 export function otherSpeed(speed: Speed): Speed {
-  return speed === 1 ? 2 : 1
+  const options = balance.combat.speedOptions
+  if (options.length === 0) return speed
+
+  const index = options.indexOf(speed)
+  if (index < 0) return options[0] ?? speed
+  return options[(index + 1) % options.length] ?? speed
 }
 
 /** Human-readable log line for one engine event. */
@@ -61,6 +72,14 @@ export function formatEvent(event: CombatEvent, names: SideNames): string {
   switch (event.type) {
     case 'combatStart':
       return 'Бой начался'
+    case 'initiative': {
+      const firstSpeed =
+        event.first === 'player' ? event.playerSpeed : event.enemySpeed
+      const secondSpeed =
+        event.first === 'player' ? event.enemySpeed : event.playerSpeed
+      const relation = firstSpeed === secondSpeed ? '=' : '>'
+      return `Первый удар: ${names[event.first]} (скорость ${firstSpeed} ${relation} ${secondSpeed})`
+    }
     case 'suppress':
       return `${names[event.side]}: трейт «${FACTION_LABELS[event.faction]}» подавлен`
     case 'steal':

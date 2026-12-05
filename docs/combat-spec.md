@@ -23,16 +23,19 @@
 
 ## 3. Бой 1v1
 - Тик-луп: каждые tickMs наносится ОДИН удар; стороны чередуются (C-01).
-- Инициатива: сейчас первый удар у игрока (`balance.json::combat.order:"playerFirst"`);
-  поле `tieBreak` удалено (обоюдной смерти в один тик больше нет).
-  ⏳ SPD-01: инициатива перейдёт на эффективную скорость (`combat.classSpeed[cls] + (level−1)`),
-  при равенстве — игрок. До закрытия SPD-01 действует playerFirst.
+- Инициатива ✅ SPD-01: эффективная скорость = `combat.classSpeed[cls] + (level−1)`.
+  Первый удар у более быстрой карты; при равенстве — игрок
+  (`combat.order:"playerFirst"` как тай-брейк), поле `tieBreak` не нужно.
+  `createCombat` пишет событие `initiative {first, playerSpeed, enemySpeed}`,
+  которое журнал и баннер показывают строкой «Первый удар: <имя> (скорость X > Y)».
+  Скорость не влияет на урон, трейты, артефакты или XP.
 - Урон = floor(atk × matrix[класс атакующего][класс цели] × модификаторы).
   Модификаторы: трейты, артефакты забега; crit/evade зарезервированы (не активны).
 - Смертельный удар завершает дуэль до ответного удара.
 - Дуэль заканчивается смертью стороны (после применения воскрешения Тьмы).
-- События: combatStart, suppress, steal, hit{src,dst,dmg,eff,evade,crit},
-  thorns{src,dst,dmg,eff}, revive, death, combatEnd{winner,stats}.
+- События: combatStart, initiative{first,playerSpeed,enemySpeed}, suppress, steal,
+  hit{src,dst,dmg,eff,evade,crit}, thorns{src,dst,dmg,eff}, revive, death,
+  combatEnd{winner,stats}.
 
 ## 4. Матрица классов — см. balance.json::matrix (не модифицировать).
 

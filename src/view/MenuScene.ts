@@ -41,8 +41,22 @@ export class MenuScene extends Phaser.Scene {
     this.buildTitle()
     this.buildButtons()
     this.buildStub()
+    this.buildWarning()
 
     if (needsOnboarding(this.store.state)) this.buildOnboarding()
+  }
+
+  private buildWarning(): void {
+    if (!this.store.warning) return
+
+    this.add
+      .text(VIEW.W / 2, 246, this.store.warning, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.warning),
+        wordWrap: { width: MENU_PANEL.width - 80, useAdvancedWrap: true },
+      })
+      .setOrigin(0.5)
   }
 
   private buildBackground(): void {

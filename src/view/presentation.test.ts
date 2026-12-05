@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { CombatEvent } from '../engine/combat.ts'
 import { COMBAT_CLASSES, FACTIONS } from '../engine/types.ts'
+import { balance } from '../engine/balance.ts'
 import {
   CLASS_GLYPHS,
   CLASS_LABELS,
   FACTION_COLORS,
   FACTION_LABELS,
   colorToCss,
+  defaultSpeed,
   formatEvent,
   hpRatio,
   otherSpeed,
@@ -52,6 +54,14 @@ describe('playback speed', () => {
     expect(otherSpeed(1)).toBe(2)
     expect(otherSpeed(2)).toBe(1)
   })
+
+  it('reads the default and the option cycle from balance.json', () => {
+    const [first, second] = balance.combat.speedOptions
+
+    expect(defaultSpeed()).toBe(first)
+    expect(otherSpeed(first!)).toBe(second)
+    expect(otherSpeed(second!)).toBe(first)
+  })
 })
 
 describe('palette', () => {
@@ -73,6 +83,21 @@ describe('palette', () => {
 describe('formatEvent', () => {
   const cases: Array<[string, CombatEvent, string]> = [
     ['combatStart', { type: 'combatStart' }, 'Бой начался'],
+    [
+      'initiative player',
+      { type: 'initiative', first: 'player', playerSpeed: 6, enemySpeed: 3 },
+      'Первый удар: Игрок (скорость 6 > 3)',
+    ],
+    [
+      'initiative enemy',
+      { type: 'initiative', first: 'enemy', playerSpeed: 3, enemySpeed: 8 },
+      'Первый удар: Враг (скорость 8 > 3)',
+    ],
+    [
+      'initiative tie',
+      { type: 'initiative', first: 'player', playerSpeed: 4, enemySpeed: 4 },
+      'Первый удар: Игрок (скорость 4 = 4)',
+    ],
     [
       'suppress',
       { type: 'suppress', side: 'player', faction: 'light' },

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyPreCombat } from './artifacts.ts'
+import { balance } from './balance.ts'
 import {
+  combatSpeed,
   createCombat,
   nextRandom,
   runCombat,
@@ -57,6 +59,48 @@ describe('createCombat', () => {
   })
 })
 
+describe('initiative', () => {
+  it('lets the faster side strike first', () => {
+    const state = createCombat(
+      fighter({ cls: 'warrior' }),
+      fighter({ cls: 'rider' }),
+    )
+
+    expect(state.turn).toBe('enemy')
+    tick(state)
+    expect(hitsOf(state)[0].src).toBe('enemy')
+  })
+
+  it('gives ties to the player', () => {
+    const state = createCombat(fighter(), fighter())
+
+    expect(state.turn).toBe('player')
+    tick(state)
+    expect(hitsOf(state)[0].src).toBe('player')
+  })
+
+  it('grows effective speed with the card level', () => {
+    const base = balance.combat.classSpeed.warrior
+    expect(combatSpeed({ cls: 'warrior', level: 1 })).toBe(base)
+    expect(combatSpeed({ cls: 'warrior', level: 2 })).toBe(base + 1)
+    expect(combatSpeed({ cls: 'warrior', level: 3 })).toBe(base + 2)
+  })
+
+  it('logs the first striker and both speeds', () => {
+    const state = createCombat(
+      fighter({ cls: 'archer' }),
+      fighter({ cls: 'warrior', level: 2 }),
+    )
+
+    expect(state.events[1]).toEqual({
+      type: 'initiative',
+      first: 'player',
+      playerSpeed: balance.combat.classSpeed.archer,
+      enemySpeed: balance.combat.classSpeed.warrior + 1,
+    })
+  })
+})
+
 describe('tick', () => {
   it('alternates single strikes and the player strikes first', () => {
     const state = createCombat(fighter(), fighter())
@@ -74,7 +118,12 @@ describe('tick', () => {
   })
 
   it('applies the class matrix on each side strike', () => {
-    const state = createCombat(fighter({ cls: 'warrior' }), fighter({ cls: 'mage' }))
+    // Level 2 warrior reaches speed 4, tying the mage and keeping this test
+    // focused on the matrix rather than initiative.
+    const state = createCombat(
+      fighter({ cls: 'warrior', level: 2 }),
+      fighter({ cls: 'mage' }),
+    )
     tick(state)
     tick(state)
 
@@ -86,7 +135,11 @@ describe('tick', () => {
   })
 
   it('floors fractional damage', () => {
-    const state = createCombat(fighter({ atk: 9, cls: 'warrior' }), fighter({ cls: 'archer' }))
+    // Level 4 warrior reaches speed 6, tying the archer so the player opens.
+    const state = createCombat(
+      fighter({ atk: 9, cls: 'warrior', level: 4 }),
+      fighter({ cls: 'archer' }),
+    )
     tick(state)
     expect(hitsOf(state)[0].dmg).toBe(7)
   })

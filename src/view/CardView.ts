@@ -1,4 +1,6 @@
 import Phaser from 'phaser'
+import { combatSpeed } from '../engine/combat.ts'
+import type { CombatClass } from '../engine/types.ts'
 import {
   CARD_NAME_PLATE,
   cardNameMaxWidth,
@@ -114,9 +116,10 @@ export class CardView extends Phaser.GameObjects.Container {
       this.txt(190, 326, '?', L.font.cardNum, L.color.ink)
     } else {
       this.emblem(g, vm.cls, 40, 326, 0.32, col)
-      this.txt(100, 326, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, 0)
-      this.txt(164, 326, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, 0)
-      this.artifactIcon(g, vm.artifact, 246, 326)
+      this.txt(96, 326, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, 0)
+      this.txt(154, 326, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, 0)
+      this.speedPip(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), 205, 326, col)
+      this.artifactIcon(g, vm.artifact, 266, 326)
     }
 
     const hpR = Phaser.Math.Clamp(vm.hp / vm.maxHp, 0, 1)
@@ -181,6 +184,35 @@ export class CardView extends Phaser.GameObjects.Container {
       g.fillPoints(points([[24, 72], [24, 40], [36, 52], [50, 28], [64, 52], [76, 40], [76, 72]]), true)
       g.fillRect(cx + (24 - 50) * s, cy + (74 - 50) * s, 52 * s, 8 * s)
     }
+  }
+
+  private speedPip(
+    g: Phaser.GameObjects.Graphics,
+    speed: number,
+    cx: number,
+    cy: number,
+    col: number,
+  ) {
+    g.fillStyle(L.color.bg, 0.92)
+    g.fillRoundedRect(cx - 22, cy - 14, 44, 28, 8)
+    g.lineStyle(1.5, col, 0.85)
+    g.strokeRoundedRect(cx - 22, cy - 14, 44, 28, 8)
+
+    g.fillStyle(L.color.xp, 1)
+    g.fillPoints(
+      [
+        new Phaser.Math.Vector2(cx - 14, cy - 10),
+        new Phaser.Math.Vector2(cx - 7, cy - 10),
+        new Phaser.Math.Vector2(cx - 11, cy),
+        new Phaser.Math.Vector2(cx - 5, cy),
+        new Phaser.Math.Vector2(cx - 15, cy + 11),
+        new Phaser.Math.Vector2(cx - 10, cy + 1),
+        new Phaser.Math.Vector2(cx - 16, cy + 1),
+      ],
+      true,
+    )
+
+    this.txt(cx + 6, cy, String(speed), L.font.small, L.color.ink, L.family.sans, 0.5)
   }
 
   private artifactIcon(g: Phaser.GameObjects.Graphics, a: string | null, cx: number, cy: number) {

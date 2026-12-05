@@ -14,6 +14,14 @@ export interface Combatant {
   atk: number
   maxHp: number
   hp: number
+  /** Card level, used for initiative. Missing levels are treated as level 1. */
+  level?: number
+}
+
+/** Effective initiative speed: class base + one point per level above the first. */
+export function combatSpeed(combatant: Pick<Combatant, 'cls' | 'level'>): number {
+  const level = combatant.level ?? 1
+  return balance.combat.classSpeed[combatant.cls] + (level - 1)
 }
 
 export interface CombatStats {
@@ -24,6 +32,12 @@ export interface CombatStats {
 
 export type CombatEvent =
   | { type: 'combatStart' }
+  | {
+      type: 'initiative'
+      first: Side
+      playerSpeed: number
+      enemySpeed: number
+    }
   | { type: 'suppress'; side: Side; faction: Faction }
   | { type: 'steal'; to: Side; from: Side; hp: number; atk: number }
   | {
@@ -197,11 +211,15 @@ export function createCombat(
   options: CombatOptions = {},
 ): CombatState {
   const seed = options.seed ?? balance.combat.defaultSeed
+  const playerSpeed = combatSpeed(player)
+  const enemySpeed = combatSpeed(enemy)
+  // Faster side strikes first; a tie is resolved by combat.order (playerFirst).
+  const first: Side = enemySpeed > playerSpeed ? 'enemy' : 'player'
   const state: CombatState = {
     seed,
     rngSeed: seed,
     tick: 0,
-    turn: 'player',
+    turn: first,
     player: cloneCombatant(player),
     enemy: cloneCombatant(enemy),
     traits: {
@@ -223,6 +241,7 @@ export function createCombat(
   }
 
   state.events.push({ type: 'combatStart' })
+  state.events.push({ type: 'initiative', first, playerSpeed, enemySpeed })
   applyLight(state)
   applyDemonSteal(state)
   resolveDeaths(state)

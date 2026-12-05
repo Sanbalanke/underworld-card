@@ -46,6 +46,8 @@ import {
   CLASS_LABELS,
   FACTION_LABELS,
   colorToCss,
+  defaultSpeed,
+  formatEvent,
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
@@ -75,6 +77,7 @@ interface DuelView {
   runner: CombatRunner
   speedButton: Phaser.GameObjects.Rectangle
   speedLabel: Phaser.GameObjects.Text
+  highlights: Record<Side, Phaser.GameObjects.Rectangle>
 }
 
 /**
@@ -522,17 +525,58 @@ export class DungeonScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
 
+    const initiative = prepared.combat.events.find(
+      (event) => event.type === 'initiative',
+    )
+    if (initiative) {
+      this.add
+        .text(VIEW.W / 2, 198, formatEvent(initiative, names), {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0.5)
+    }
+
     const cardY = 240
+    const playerX = VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE
+    const enemyX = VIEW.W / 2 + 140
+    const centerY = cardY + (L.cardH * DUEL_SCALE) / 2
+    const highlightWidth = L.cardW * DUEL_SCALE + 16
+    const highlightHeight = L.cardH * DUEL_SCALE + 16
+    const highlights: Record<Side, Phaser.GameObjects.Rectangle> = {
+      player: this.add
+        .rectangle(
+          playerX + (L.cardW * DUEL_SCALE) / 2,
+          centerY,
+          highlightWidth,
+          highlightHeight,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0),
+      enemy: this.add
+        .rectangle(
+          enemyX + (L.cardW * DUEL_SCALE) / 2,
+          centerY,
+          highlightWidth,
+          highlightHeight,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0),
+    }
+
     const playerCard = new CardView(
       this,
-      VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE,
+      playerX,
       cardY,
       this.duelVm(prepared, names, 'player'),
       DUEL_SCALE,
     )
     const enemyCard = new CardView(
       this,
-      VIEW.W / 2 + 140,
+      enemyX,
       cardY,
       this.duelVm(prepared, names, 'enemy'),
       DUEL_SCALE,
@@ -583,7 +627,7 @@ export class DungeonScene extends Phaser.Scene {
 
     const runner = new CombatRunner(prepared.combat, {
       tickMs: balance.combat.tickMs,
-      speed: 1,
+      speed: defaultSpeed(),
       onTick: () => this.refreshDuel(),
       onFinish: () => this.finishDuel(),
     })
@@ -597,6 +641,7 @@ export class DungeonScene extends Phaser.Scene {
       runner,
       speedButton,
       speedLabel,
+      highlights,
     }
 
     this.refreshDuel()
@@ -612,6 +657,13 @@ export class DungeonScene extends Phaser.Scene {
 
     duel.cards.player.refresh(this.duelVm(duel.prepared, duel.names, 'player'))
     duel.cards.enemy.refresh(this.duelVm(duel.prepared, duel.names, 'enemy'))
+
+    const combat = duel.prepared.combat
+    for (const side of ['player', 'enemy'] as const) {
+      const active = !combat.winner && combat.turn === side
+      duel.highlights[side].setFillStyle(L.color.gold, active ? 0.1 : 0)
+      duel.highlights[side].setStrokeStyle(4, L.color.gold, active ? 1 : 0)
+    }
   }
 
   private finishDuel(): void {
@@ -729,7 +781,7 @@ export class DungeonScene extends Phaser.Scene {
       name: names[side],
       faction: combatant.faction,
       cls: combatant.cls,
-      level: 1,
+      level: combatant.level ?? 1,
       atk: combatant.atk,
       hp: combatant.hp,
       maxHp: combatant.maxHp,

@@ -6,7 +6,12 @@ import { CombatRunner } from './combatRunner.ts'
 import { createDemoFight } from './demoFight.ts'
 import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
-import { otherSpeed, type SideNames } from './presentation.ts'
+import {
+  defaultSpeed,
+  formatEvent,
+  otherSpeed,
+  type SideNames,
+} from './presentation.ts'
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 
@@ -30,6 +35,7 @@ export class CombatScene extends Phaser.Scene {
   private cards!: Record<Side, CardView>
   private logText!: Phaser.GameObjects.Text
   private speedLabel!: Phaser.GameObjects.Text
+  private highlights!: Record<Side, Phaser.GameObjects.Rectangle>
   private runner: CombatRunner | null = null
   private resultShown = false
 
@@ -49,6 +55,7 @@ export class CombatScene extends Phaser.Scene {
     })
 
     this.buildHeader()
+    this.buildHighlights()
     this.cards = {
       player: new CardView(this, SIDE_PAD, CARD_Y, this.vm('player'), CARD_SCALE),
       enemy: new CardView(this, VIEW.W - SIDE_PAD - CARD_W, CARD_Y, this.vm('enemy'), CARD_SCALE),
@@ -75,6 +82,17 @@ export class CombatScene extends Phaser.Scene {
         color: '#a79fc4',
       })
       .setOrigin(0.5)
+
+    const initiative = this.state.events.find((event) => event.type === 'initiative')
+    if (initiative) {
+      this.add
+        .text(VIEW.W / 2, L.margin + 76, formatEvent(initiative, this.names), {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: '#f4e3a8',
+        })
+        .setOrigin(0.5)
+    }
 
     const nav = this.add
       .text(L.margin, L.margin, '→ Коллекция', {
@@ -108,6 +126,36 @@ export class CombatScene extends Phaser.Scene {
     button.on('pointerdown', () => this.toggleSpeed())
   }
 
+  private buildHighlights(): void {
+    const centerY = CARD_Y + (L.cardH * CARD_SCALE) / 2
+    const width = CARD_W + 18
+    const height = L.cardH * CARD_SCALE + 18
+
+    this.highlights = {
+      player: this.add
+        .rectangle(SIDE_PAD + CARD_W / 2, centerY, width, height, L.color.gold, 0)
+        .setStrokeStyle(4, L.color.gold, 0),
+      enemy: this.add
+        .rectangle(
+          VIEW.W - SIDE_PAD - CARD_W / 2,
+          centerY,
+          width,
+          height,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0),
+    }
+  }
+
+  private updateHighlights(): void {
+    for (const side of ['player', 'enemy'] as const) {
+      const active = !this.state.winner && this.state.turn === side
+      this.highlights[side].setFillStyle(L.color.gold, active ? 0.1 : 0)
+      this.highlights[side].setStrokeStyle(4, L.color.gold, active ? 1 : 0)
+    }
+  }
+
   private buildLog(): void {
     this.add
       .rectangle(VIEW.W / 2, LOG_Y, VIEW.W - L.margin * 4, LOG_HEIGHT, L.color.surface)
@@ -135,7 +183,7 @@ export class CombatScene extends Phaser.Scene {
       name: this.names[side],
       faction: combatant.faction,
       cls: combatant.cls,
-      level: 1,
+      level: combatant.level ?? 1,
       atk: combatant.atk,
       hp: combatant.hp,
       maxHp: combatant.maxHp,
@@ -149,7 +197,7 @@ export class CombatScene extends Phaser.Scene {
   private startRunner(): void {
     this.runner = new CombatRunner(this.state, {
       tickMs: balance.combat.tickMs,
-      speed: 1,
+      speed: defaultSpeed(),
       onTick: () => this.refresh(),
       onFinish: () => this.finishCombat(),
     })
@@ -177,6 +225,7 @@ export class CombatScene extends Phaser.Scene {
     }
     this.cards.player.refresh(this.vm('player'))
     this.cards.enemy.refresh(this.vm('enemy'))
+    this.updateHighlights()
   }
 
   private showResults(): void {

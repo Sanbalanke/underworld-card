@@ -42,6 +42,7 @@ function fighter(cards: ReturnType<typeof loadCards>, id: string): DemoFighter {
       atk: level.atk,
       maxHp: level.hp,
       hp: level.hp,
+      level: 1,
     },
   }
 }
