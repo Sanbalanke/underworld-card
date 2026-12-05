@@ -171,6 +171,16 @@ export function availableCardIds(state: DungeonState): string[] {
     .map((card) => card.cardId)
 }
 
+/**
+ * A run is stuck as soon as the current round has no deployable card at all:
+ * every regular card eliminated or benched by rotation while the boss is still
+ * locked behind `bossCardDeployRound`. That counts as a failure even though
+ * some cards (the boss) technically survived.
+ */
+export function isStuck(state: DungeonState): boolean {
+  return !state.finished && availableCardIds(state).length === 0
+}
+
 function assertDeployable(state: DungeonState, cardId: string): void {
   if (state.finished) {
     throw new DeploymentError('finished', 'dungeon is already finished')
@@ -281,8 +291,13 @@ export function finishDungeonRound(
   state.results.push(result)
 
   state.round += 1
-  const allEliminated = state.cards.every((item) => isEliminated(state, item.cardId))
-  state.finished = allEliminated || state.round > balance.dungeon.bossRound
+  // The run ends when everyone is dead, when the rounds are over, or when the
+  // new round has no deployable card (e.g. all regulars died on round 9 while
+  // the still-locked boss survives). The last case is an immediate failure.
+  state.finished =
+    state.cards.every((item) => isEliminated(state, item.cardId)) ||
+    state.round > balance.dungeon.bossRound ||
+    isStuck(state)
 
   return result
 }
