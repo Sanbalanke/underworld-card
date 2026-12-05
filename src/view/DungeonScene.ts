@@ -42,6 +42,7 @@ import { CombatRunner } from './combatRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
+import { addSceneNav } from './navBar.ts'
 import {
   CLASS_LABELS,
   FACTION_LABELS,
@@ -142,7 +143,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private buildHeader(title: string, subtitle: string): void {
-    this.add.text(L.margin, 28, title, {
+    const titleText = this.add.text(L.margin, 28, title, {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
@@ -154,20 +155,10 @@ export class DungeonScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    this.nav(L.margin + 460, 38, '→ Отряд', SCENES.squad)
-    this.nav(L.margin + 600, 38, '→ Коллекция', SCENES.collection)
-    this.nav(L.margin + 760, 38, '→ Меню', SCENES.menu)
-  }
-
-  private nav(x: number, y: number, label: string, scene: string): void {
-    this.add
-      .text(x, y, label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.scene.start(scene))
+    // Keep the shared tab order in its usual spot, but slide it right when a
+    // dungeon name is long enough to run into it.
+    const navStartX = Math.max(L.margin + 200, L.margin + titleText.width + 48)
+    addSceneNav(this, SCENES.dungeon, 38, navStartX)
   }
 
   private buildStart(): void {

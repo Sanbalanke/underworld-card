@@ -12,8 +12,9 @@ import {
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
+import { addSceneNav } from './navBar.ts'
 import { summarizeCombat } from './results.ts'
-import { SCENES } from './routing.ts'
+import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
 
 const CARD_SCALE = 1.1
 const CARD_W = L.cardW * CARD_SCALE
@@ -68,7 +69,7 @@ export class CombatScene extends Phaser.Scene {
 
   private buildHeader(): void {
     this.add
-      .text(VIEW.W / 2, L.margin, 'Underworld Card — бой', {
+      .text(VIEW.W / 2, L.margin, COMBAT_SANDBOX_LABEL, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: '#efe9ff',
@@ -94,23 +95,7 @@ export class CombatScene extends Phaser.Scene {
         .setOrigin(0.5)
     }
 
-    const nav = this.add
-      .text(L.margin, L.margin, '→ Коллекция', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: '#4cc3ff',
-      })
-      .setInteractive({ useHandCursor: true })
-    nav.on('pointerdown', () => this.scene.start(SCENES.collection))
-
-    const menuNav = this.add
-      .text(L.margin + 200, L.margin, '→ Меню', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: '#4cc3ff',
-      })
-      .setInteractive({ useHandCursor: true })
-    menuNav.on('pointerdown', () => this.scene.start(SCENES.menu))
+    addSceneNav(this, SCENES.combat)
 
     const button = this.add
       .rectangle(VIEW.W - L.margin - 100, L.margin + 8, 200, 44, L.color.overlay)

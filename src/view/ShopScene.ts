@@ -6,6 +6,7 @@ import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { L, VIEW } from './layout.ts'
+import { addSceneNav } from './navBar.ts'
 import { colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
 
@@ -61,9 +62,7 @@ export class ShopScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    this.nav(L.margin + 200, 38, '→ Меню', SCENES.menu)
-    this.nav(L.margin + 360, 38, '→ Коллекция', SCENES.collection)
-    this.nav(L.margin + 520, 38, '→ Отряд', SCENES.squad)
+    addSceneNav(this, SCENES.shop)
 
     const right = VIEW.W - L.margin
     this.add
@@ -89,17 +88,6 @@ export class ShopScene extends Phaser.Scene {
         wordWrap: { width: VIEW.W - L.margin * 2, useAdvancedWrap: true },
       })
     }
-  }
-
-  private nav(x: number, y: number, label: string, scene: string): void {
-    this.add
-      .text(x, y, label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.scene.start(scene))
   }
 
   private buildOffers(): void {

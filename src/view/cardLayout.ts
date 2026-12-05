@@ -34,6 +34,46 @@ export function cardNameMaxWidth(): number {
 }
 
 /**
+ * Fixed bottom-row columns shared by every card. Both owned and locked cards
+ * read from this table, so the glyph/number/icon positions never depend on the
+ * width of the values printed next to them.
+ */
+export type CardStatColumnKey = 'glyph' | 'attack' | 'health' | 'speed' | 'artifact'
+export type CardStatAlign = 'center' | 'right'
+
+export interface CardStatColumn {
+  key: CardStatColumnKey
+  x: number
+  align: CardStatAlign
+}
+
+export const CARD_STAT_COLUMNS: Record<CardStatColumnKey, CardStatColumn> = {
+  glyph: { key: 'glyph', x: 40, align: 'center' },
+  attack: { key: 'attack', x: 112, align: 'right' },
+  health: { key: 'health', x: 172, align: 'right' },
+  speed: { key: 'speed', x: 208, align: 'center' },
+  artifact: { key: 'artifact', x: 264, align: 'center' },
+}
+
+/**
+ * Returns the bottom-row columns in draw order. `locked` is intentionally
+ * ignored: locked bosses draw question marks into the exact same columns.
+ */
+export function cardStatColumns(_locked: boolean): CardStatColumn[] {
+  return [
+    CARD_STAT_COLUMNS.glyph,
+    CARD_STAT_COLUMNS.attack,
+    CARD_STAT_COLUMNS.health,
+    CARD_STAT_COLUMNS.speed,
+    CARD_STAT_COLUMNS.artifact,
+  ]
+}
+
+export function textOrigin(align: CardStatAlign): number {
+  return align === 'right' ? 1 : 0.5
+}
+
+/**
  * Fits a card name into one line. `measure` lets the view pass Phaser's text
  * width while tests use a deterministic stand-in.
  */

@@ -3,9 +3,11 @@ import { combatSpeed } from '../engine/combat.ts'
 import type { CombatClass } from '../engine/types.ts'
 import {
   CARD_NAME_PLATE,
+  CARD_STAT_COLUMNS,
   cardNameMaxWidth,
   cardNamePlateRect,
   ellipsize,
+  textOrigin,
 } from './cardLayout.ts'
 import { L } from './layout.ts'
 import { FACTION_COLORS } from './presentation.ts'
@@ -110,16 +112,27 @@ export class CardView extends Phaser.GameObjects.Container {
     }
 
     g.fillStyle(L.color.bg, 0.85); g.fillRoundedRect(12, 300, W - 24, 52, 8)
+    const stat = CARD_STAT_COLUMNS
+    const rowY = 326
     if (vm.locked) {
-      this.txt(110, 326, '?', L.font.cardNum, L.color.ink)
-      this.txt(150, 326, '?', L.font.cardNum, L.color.ink)
-      this.txt(190, 326, '?', L.font.cardNum, L.color.ink)
+      // Locked bosses keep the exact same fixed columns as owned cards: the
+      // glyph, attack, health, speed and artifact cells all show "?".
+      const glyph = stat.glyph
+      const attack = stat.attack
+      const health = stat.health
+      const speed = stat.speed
+      const artifact = stat.artifact
+      this.txt(glyph.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(glyph.align))
+      this.txt(attack.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(attack.align))
+      this.txt(health.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(health.align))
+      this.txt(speed.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(speed.align))
+      this.txt(artifact.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(artifact.align))
     } else {
-      this.emblem(g, vm.cls, 40, 326, 0.32, col)
-      this.txt(96, 326, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, 0)
-      this.txt(154, 326, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, 0)
-      this.speedPip(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), 205, 326, col)
-      this.artifactIcon(g, vm.artifact, 266, 326)
+      this.emblem(g, vm.cls, stat.glyph.x, rowY, 0.32, col)
+      this.txt(stat.attack.x, rowY, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.attack.align))
+      this.txt(stat.health.x, rowY, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.health.align))
+      this.speedPip(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), stat.speed.x, rowY, col)
+      this.artifactIcon(g, vm.artifact, stat.artifact.x, rowY)
     }
 
     const hpR = Phaser.Math.Clamp(vm.hp / vm.maxHp, 0, 1)
@@ -212,7 +225,9 @@ export class CardView extends Phaser.GameObjects.Container {
       true,
     )
 
-    this.txt(cx + 6, cy, String(speed), L.font.small, L.color.ink, L.family.sans, 0.5)
+    // Keep the speed number right-aligned inside the fixed pip so two-digit
+    // values cannot push the pip or its neighbours around.
+    this.txt(cx + 18, cy, String(speed), L.font.small, L.color.ink, L.family.sans, 1)
   }
 
   private artifactIcon(g: Phaser.GameObjects.Graphics, a: string | null, cx: number, cy: number) {

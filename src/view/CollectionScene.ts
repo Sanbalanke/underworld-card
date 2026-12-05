@@ -12,32 +12,52 @@ import { bannerFactions } from '../engine/squad.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
-import { L, VIEW, gridX } from './layout.ts'
-import { CLASS_LABELS, FACTION_COLORS, FACTION_LABELS, colorToCss } from './presentation.ts'
+import {
+  COLLECTION_CARD_SCALE,
+  COLLECTION_PANEL_X,
+  buildCollectionRows,
+  cardLayerY,
+  clampScroll,
+  collectionGeometry,
+  dragScroll,
+  collectionScrollIndicator,
+  type CollectionCell,
+  type CollectionGeometry,
+} from './collectionLayout.ts'
+import { L, VIEW } from './layout.ts'
+import { addSceneNav } from './navBar.ts'
+import {
+  CLASS_GLYPHS,
+  CLASS_LABELS,
+  FACTION_COLORS,
+  FACTION_LABELS,
+  colorToCss,
+} from './presentation.ts'
 import { SCENES } from './routing.ts'
 
-const COLUMNS = 4
-const CARD_SCALE = 0.7
-const CARD_W = L.cardW * CARD_SCALE
-const CARD_H = L.cardH * CARD_SCALE
-const GRID_TOP = L.headerH + L.margin
-const ROW_STEP = CARD_H + L.gap
-const PANEL_X = VIEW.W - L.panelW
+const PANEL_X = COLLECTION_PANEL_X
 
 let focusedId = ''
-
-interface CollectionEntry {
-  card: Card
-  owned: OwnedCard | null
-}
+/** Kept across scene restarts so focusing a card does not jump to the top. */
+let scrollY = 0
 
 /**
  * Collection view. Save state and progression are owned by `MetaStore` and
  * `progression.ts`; the scene only lays out cards and forwards decisions.
+ * Cards live in a masked, scrollable container; the inspector is a separate
+ * fixed container outside that mask.
  */
 export class CollectionScene extends Phaser.Scene {
   private store!: MetaStore
   private cards: Card[] = []
+  private cardLayer!: Phaser.GameObjects.Container
+  private panelLayer!: Phaser.GameObjects.Container
+  private geometry!: CollectionGeometry
+  private scrollBar!: Phaser.GameObjects.Graphics
+  private dragging = false
+  private dragMoved = false
+  private dragStartY = 0
+  private dragStartScroll = 0
 
   constructor() {
     super(SCENES.collection)
@@ -53,7 +73,7 @@ export class CollectionScene extends Phaser.Scene {
     }
 
     this.buildHeader()
-    this.buildGrid()
+    this.buildCards()
     this.buildInspector()
   }
 
@@ -70,41 +90,7 @@ export class CollectionScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    const nav = this.add
-      .text(L.margin + 200, 38, '→ Бой', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-    nav.on('pointerdown', () => this.scene.start(SCENES.combat))
-
-    const squadNav = this.add
-      .text(L.margin + 340, 38, '→ Отряд', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-    squadNav.on('pointerdown', () => this.scene.start(SCENES.squad))
-
-    const menuNav = this.add
-      .text(L.margin + 480, 38, '→ Меню', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-    menuNav.on('pointerdown', () => this.scene.start(SCENES.menu))
-
-    const shopNav = this.add
-      .text(L.margin + 620, 38, '→ Магазин', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-    shopNav.on('pointerdown', () => this.scene.start(SCENES.shop))
+    addSceneNav(this, SCENES.collection)
 
     const right = PANEL_X - L.margin
     this.add
@@ -132,57 +118,213 @@ export class CollectionScene extends Phaser.Scene {
     }
   }
 
-  private buildGrid(): void {
-    const ownedIds = new Set(this.store.state.owned.map((card) => card.cardId))
-    const entries: CollectionEntry[] = []
+  private buildCards(): void {
+    const rows = buildCollectionRows(this.cards, this.store.state.owned)
+    this.geometry = collectionGeometry(rows.length)
+    scrollY = clampScroll(scrollY, this.geometry.maxScroll)
 
-    for (const ownedCard of this.store.state.owned) {
-      const card = this.cards.find((item) => item.id === ownedCard.cardId)
-      if (card) entries.push({ card, owned: ownedCard })
-    }
-
-    // Bosses that are not owned yet still take a slot behind chains. Once
-    // `unlockBosses` adds them to `owned` they move into the list above.
-    for (const card of this.cards) {
-      if (card.isBoss && !ownedIds.has(card.id)) {
-        entries.push({ card, owned: null })
-      }
-    }
-
-    entries.forEach((entry, index) => {
-      const row = Math.floor(index / COLUMNS)
-      const x = gridX(index, COLUMNS) + (L.cellW - CARD_W) / 2
-      const y = GRID_TOP + row * ROW_STEP
-      this.buildCard(entry, x, y)
+    this.cardLayer = this.add.container(0, cardLayerY(scrollY))
+    // Phaser 4 only renders GeometryMask with the Canvas renderer. The game
+    // runs on WebGL, so the scroll viewport is clipped with a filter mask
+    // instead; it uses screen-space coordinates, not the scrolling container.
+    Phaser.Actions.AddMaskShape(this.cardLayer, {
+      shape: 'rectangle',
+      region: new Phaser.Geom.Rectangle(
+        0,
+        this.geometry.viewportTop,
+        PANEL_X,
+        this.geometry.viewportHeight,
+      ),
     })
+
+    rows.forEach((row, rowIndex) => {
+      const y = this.geometry.gridTop + rowIndex * this.geometry.rowStep
+      const label = this.add
+        .text(this.geometry.labelX, y + this.geometry.cardHeight / 2, FACTION_LABELS[row.faction], {
+          fontFamily: L.family.serif,
+          fontSize: L.font.h2,
+          color: colorToCss(FACTION_COLORS[row.faction]),
+        })
+        .setOrigin(0, 0.5)
+      this.cardLayer.add(label)
+
+      row.cells.forEach((cell, columnIndex) => {
+        const x = this.geometry.gridLeft + columnIndex * this.geometry.columnStep
+        if (cell.kind === 'empty') {
+          this.buildEmptySlot(cell, x, y)
+        } else {
+          this.buildCard(cell, x, y)
+        }
+      })
+    })
+
+    this.buildScrollBar()
+    this.bindScrollInput()
   }
 
-  private buildCard(entry: CollectionEntry, x: number, y: number): void {
-    const card = new CardView(this, x, y, this.vmFor(entry), CARD_SCALE)
-    card.setInteractive({ useHandCursor: true })
-    card.on('pointerdown', () => {
-      focusedId = entry.card.id
+  private buildCard(cell: CollectionCell, x: number, y: number): void {
+    const card = cell.card
+    if (!card) return
+
+    const view = new CardView(
+      this,
+      x,
+      y,
+      this.vmFor(card, cell.owned),
+      COLLECTION_CARD_SCALE,
+    )
+    this.cardLayer.add(view)
+    view.setInteractive({ useHandCursor: true })
+    view.on('pointerup', () => {
+      if (this.dragMoved) return
+      focusedId = card.id
       this.scene.restart()
     })
 
-    if (entry.card.id === focusedId) {
+    if (card.id === focusedId) {
       const ring = this.add.graphics()
       ring.lineStyle(3, L.color.gold, 1)
-      ring.strokeRoundedRect(x - 6, y - 6, CARD_W + 12, CARD_H + 12, 18)
+      ring.strokeRoundedRect(
+        x - 6,
+        y - 6,
+        this.geometry.cardWidth + 12,
+        this.geometry.cardHeight + 12,
+        18,
+      )
+      this.cardLayer.add(ring)
     }
   }
 
-  private vmFor(entry: CollectionEntry): CardVM {
-    const stats = entry.card.levels[(entry.owned?.level ?? 1) - 1] ?? entry.card.levels[0]
-    const progress = entry.owned ? xpProgress(entry.owned, this.cards) : null
+  private buildEmptySlot(cell: CollectionCell, x: number, y: number): void {
+    const width = this.geometry.cardWidth
+    const height = this.geometry.cardHeight
+    const graphics = this.add.graphics()
+    graphics.fillStyle(L.color.surface2, 0.65)
+    graphics.fillRoundedRect(x - 10, y - 10, width + 20, height + 20, 18)
+    graphics.lineStyle(2, L.color.line, 1)
+    graphics.strokeRoundedRect(x - 10, y - 10, width + 20, height + 20, 18)
+    this.cardLayer.add(graphics)
+
+    const glyph = this.add
+      .text(x + width / 2, y + height / 2 - 16, CLASS_GLYPHS[cell.cls], {
+        fontFamily: L.family.sans,
+        fontSize: '42px',
+        color: colorToCss(L.color.mute),
+      })
+      .setOrigin(0.5)
+    const caption = this.add
+      .text(x + width / 2, y + height / 2 + 26, 'Пусто', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+
+    this.cardLayer.add(glyph)
+    this.cardLayer.add(caption)
+  }
+
+  private buildScrollBar(): void {
+    this.scrollBar = this.add.graphics()
+    this.drawScrollBar()
+  }
+
+  private drawScrollBar(): void {
+    this.scrollBar.clear()
+    const indicator = collectionScrollIndicator(
+      scrollY,
+      this.geometry.maxScroll,
+      this.geometry,
+    )
+    if (!indicator.visible) return
+
+    this.scrollBar.fillStyle(L.color.overlay, 1)
+    this.scrollBar.fillRoundedRect(
+      indicator.trackX,
+      indicator.trackY,
+      indicator.trackWidth,
+      indicator.trackHeight,
+      indicator.trackWidth / 2,
+    )
+    this.scrollBar.fillStyle(L.color.gold, 0.9)
+    this.scrollBar.fillRoundedRect(
+      indicator.trackX,
+      indicator.thumbY,
+      indicator.trackWidth,
+      indicator.thumbHeight,
+      indicator.trackWidth / 2,
+    )
+  }
+
+  private bindScrollInput(): void {
+    const inCardArea = (pointer: Phaser.Input.Pointer) =>
+      pointer.x < PANEL_X &&
+      pointer.y >= this.geometry.viewportTop &&
+      pointer.y <= this.geometry.viewportBottom
+
+    const onWheel = (
+      pointer: Phaser.Input.Pointer,
+      _gameObjects: unknown,
+      _deltaX: number,
+      deltaY: number,
+    ) => {
+      if (!inCardArea(pointer)) return
+      this.setScroll(scrollY + deltaY)
+    }
+
+    const onPointerDown = (pointer: Phaser.Input.Pointer) => {
+      if (!inCardArea(pointer)) return
+      this.dragging = true
+      this.dragMoved = false
+      this.dragStartY = pointer.y
+      this.dragStartScroll = scrollY
+    }
+
+    const onPointerMove = (pointer: Phaser.Input.Pointer) => {
+      if (!this.dragging || !pointer.isDown) return
+      const delta = pointer.y - this.dragStartY
+      if (Math.abs(delta) > 6) this.dragMoved = true
+      if (this.dragMoved) {
+        this.setScroll(
+          dragScroll(this.dragStartScroll, this.dragStartY, pointer.y, this.geometry.maxScroll),
+        )
+      }
+    }
+
+    const onPointerUp = () => {
+      this.dragging = false
+    }
+
+    this.input.on('wheel', onWheel)
+    this.input.on('pointerdown', onPointerDown)
+    this.input.on('pointermove', onPointerMove)
+    this.input.on('pointerup', onPointerUp)
+
+    this.events.once('shutdown', () => {
+      this.input.off('wheel', onWheel)
+      this.input.off('pointerdown', onPointerDown)
+      this.input.off('pointermove', onPointerMove)
+      this.input.off('pointerup', onPointerUp)
+    })
+  }
+
+  private setScroll(value: number): void {
+    scrollY = clampScroll(value, this.geometry.maxScroll)
+    this.cardLayer.y = cardLayerY(scrollY)
+    this.drawScrollBar()
+  }
+
+  private vmFor(card: Card, owned: OwnedCard | null): CardVM {
+    const stats = card.levels[(owned?.level ?? 1) - 1] ?? card.levels[0]
+    const progress = owned ? xpProgress(owned, this.cards) : null
     const span = progress ? Math.max(progress.nextFloor - progress.currentFloor, 1) : 1
 
     return {
-      id: entry.card.id,
-      name: entry.owned ? entry.card.name : 'Закрытый босс',
-      faction: entry.card.faction,
-      cls: entry.card.cls,
-      level: entry.owned?.level ?? 1,
+      id: card.id,
+      name: owned ? card.name : 'Закрытый босс',
+      faction: card.faction,
+      cls: card.cls,
+      level: owned?.level ?? 1,
       atk: stats.atk,
       hp: stats.hp,
       maxHp: stats.hp,
@@ -190,7 +332,7 @@ export class CollectionScene extends Phaser.Scene {
       xpMax: progress?.atMaxLevel ? 1 : span,
       artifact: null,
       traitActive: false,
-      locked: entry.owned ? undefined : true,
+      locked: owned ? undefined : true,
     }
   }
 
@@ -213,23 +355,33 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   private buildInspector(): void {
+    this.panelLayer = this.add.container(0, 0)
+    const before = new Set(this.children.list)
+
     this.add
       .rectangle(PANEL_X + L.panelW / 2, VIEW.H / 2, L.panelW, VIEW.H, L.color.surface)
       .setStrokeStyle(2, L.color.line)
 
     const card = this.cards.find((item) => item.id === focusedId)
-    if (!card) return
-
-    const owned = this.store.state.owned.find((item) => item.cardId === card.id)
-    if (owned) {
-      this.buildOwnedInspector(card, owned)
-      this.buildBanner(520)
-    } else {
-      this.buildLockedInspector(card)
-      // No evolution block for locked bosses, so the banner moves up to keep
-      // the panel from opening a large empty gap.
-      this.buildBanner(300)
+    if (card) {
+      const owned = this.store.state.owned.find((item) => item.cardId === card.id)
+      if (owned) {
+        this.buildOwnedInspector(card, owned)
+        this.buildBanner(520)
+      } else {
+        this.buildLockedInspector(card)
+        // No evolution block for locked bosses, so the banner moves up to keep
+        // the panel from opening a large empty gap.
+        this.buildBanner(300)
+      }
     }
+
+    // Everything created above belongs to the fixed right panel. Moving the
+    // objects into its own container keeps them outside the cards mask.
+    const added = this.children.list.filter(
+      (child) => child !== this.panelLayer && !before.has(child),
+    )
+    this.panelLayer.add(added)
   }
 
   private buildOwnedInspector(card: Card, owned: OwnedCard): void {

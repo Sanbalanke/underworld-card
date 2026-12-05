@@ -4,6 +4,7 @@ import { createNewGame } from '../engine/meta.ts'
 import { squadRunCards } from '../engine/squad.ts'
 import {
   DEFAULT_SCENE,
+  MAIN_NAV,
   SCENE_KEYS,
   SCENES,
   TOURNAMENT_STUB,
@@ -22,16 +23,16 @@ describe('scene routing', () => {
     expect(SCENE_KEYS).toContain(SCENES.menu)
   })
 
-  it('reaches squad, collection, shop and dungeon from the menu', () => {
+  it('reaches collection, shop, squad and dungeon from the menu', () => {
     const actions = menuActions(createNewGame())
     const targets = actions
       .map((action) => action.target)
       .filter((target): target is (typeof SCENE_KEYS)[number] => target !== null)
 
     expect(targets).toEqual([
-      SCENES.squad,
       SCENES.collection,
       SCENES.shop,
+      SCENES.squad,
       SCENES.dungeon,
     ])
 
@@ -42,6 +43,34 @@ describe('scene routing', () => {
 
     // Every scene can route back through the same menu key.
     expect(SCENES.menu).toBe(DEFAULT_SCENE)
+  })
+})
+
+describe('main navigation', () => {
+  it('uses one tab order: menu, collection, shop, squad', () => {
+    expect(MAIN_NAV.map((item) => item.scene)).toEqual([
+      SCENES.menu,
+      SCENES.collection,
+      SCENES.shop,
+      SCENES.squad,
+    ])
+    expect(MAIN_NAV.map((item) => item.label)).toEqual([
+      'Меню',
+      'Коллекция',
+      'Магазин',
+      'Отряд',
+    ])
+  })
+
+  it('orders menu scene buttons collection, shop, squad', () => {
+    const ids = menuActions(createNewGame()).map((action) => action.id)
+
+    expect(ids.slice(0, 3)).toEqual(['collection', 'shop', 'squad'])
+  })
+
+  it('keeps combat out of the tabs but reachable as a debug sandbox', () => {
+    expect(MAIN_NAV.some((item) => item.scene === SCENES.combat)).toBe(false)
+    expect(resolveScene('?scene=combat')).toBe(SCENES.combat)
   })
 })
 

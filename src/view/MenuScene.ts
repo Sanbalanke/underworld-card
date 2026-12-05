@@ -3,6 +3,7 @@ import { MetaStore } from '../engine/meta.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { MENU_PANEL, MENU_SUBTITLE, MENU_TITLE, menuPanelRect } from './menuLayout.ts'
 import { L, VIEW } from './layout.ts'
+import { addSceneNav } from './navBar.ts'
 import {
   ONBOARDING_TIPS,
   completeOnboarding,
@@ -39,6 +40,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.buildBackground()
     this.buildTitle()
+    addSceneNav(this, SCENES.menu)
     this.buildButtons()
     this.buildStub()
     this.buildWarning()

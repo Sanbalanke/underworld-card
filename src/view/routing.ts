@@ -15,6 +15,24 @@ export type SceneKey = (typeof SCENES)[keyof typeof SCENES]
 export const SCENE_KEYS: readonly SceneKey[] = Object.values(SCENES)
 export const DEFAULT_SCENE: SceneKey = SCENES.menu
 
+export interface NavItem {
+  scene: SceneKey
+  label: string
+}
+
+/**
+ * The one tab order shared by every scene header. Combat is intentionally not
+ * here: `?scene=combat` remains a debug/demo sandbox entry point only.
+ */
+export const MAIN_NAV: readonly NavItem[] = [
+  { scene: SCENES.menu, label: 'Меню' },
+  { scene: SCENES.collection, label: 'Коллекция' },
+  { scene: SCENES.shop, label: 'Магазин' },
+  { scene: SCENES.squad, label: 'Отряд' },
+]
+
+export const COMBAT_SANDBOX_LABEL = 'Песочница боя'
+
 export function isSceneKey(value: string | null | undefined): value is SceneKey {
   return (
     value !== null &&
@@ -55,9 +73,9 @@ export function menuActions(state: MetaState): MenuAction[] {
   const round = activeRunRound(state)
 
   return [
-    { id: 'squad', label: '→ Отряд', target: SCENES.squad, note: null },
     { id: 'collection', label: '→ Коллекция', target: SCENES.collection, note: null },
     { id: 'shop', label: '→ Магазин', target: SCENES.shop, note: null },
+    { id: 'squad', label: '→ Отряд', target: SCENES.squad, note: null },
     {
       id: 'dungeon',
       label: round === null ? '→ Новый забег' : `Продолжить забег · раунд ${round}`,
