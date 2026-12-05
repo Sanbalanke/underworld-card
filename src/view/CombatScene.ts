@@ -1,11 +1,12 @@
 import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
-import { createCombat, tick, type CombatState, type Side } from '../engine/combat.ts'
+import { createCombat, type CombatState, type Side } from '../engine/combat.ts'
 import { CardView, type CardVM } from './CardView.ts'
+import { CombatRunner } from './combatRunner.ts'
 import { createDemoFight } from './demoFight.ts'
 import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
-import { otherSpeed, tickDelay, type SideNames, type Speed } from './presentation.ts'
+import { otherSpeed, type SideNames } from './presentation.ts'
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 
@@ -19,8 +20,8 @@ const LOG_Y = VIEW.H - 200
 const RESULT_DELAY_MS = 700
 
 /**
- * Combat presentation. The scene advances the engine clock and renders only
- * from `CombatState`; it contains no combat formulas of its own.
+ * Combat presentation. The shared `CombatRunner` advances the engine clock and
+ * the scene renders only from `CombatState`; it contains no combat formulas.
  */
 export class CombatScene extends Phaser.Scene {
   private state!: CombatState
@@ -29,8 +30,7 @@ export class CombatScene extends Phaser.Scene {
   private cards!: Record<Side, CardView>
   private logText!: Phaser.GameObjects.Text
   private speedLabel!: Phaser.GameObjects.Text
-  private timer: Phaser.Time.TimerEvent | null = null
-  private speed: Speed = 1
+  private runner: CombatRunner | null = null
   private resultShown = false
 
   constructor() {
@@ -38,8 +38,7 @@ export class CombatScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.speed = 1
-    this.timer = null
+    this.runner = null
     this.resultShown = false
 
     const demo = createDemoFight()
@@ -57,7 +56,7 @@ export class CombatScene extends Phaser.Scene {
     this.buildLog()
 
     this.refresh()
-    this.startTimer()
+    this.startRunner()
   }
 
   private buildHeader(): void {
@@ -147,43 +146,28 @@ export class CombatScene extends Phaser.Scene {
     }
   }
 
-  private startTimer(): void {
-    this.timer = this.time.addEvent({
-      delay: tickDelay(balance.combat.tickMs, this.speed),
-      loop: true,
-      callback: this.onTick,
-      callbackScope: this,
+  private startRunner(): void {
+    this.runner = new CombatRunner(this.state, {
+      tickMs: balance.combat.tickMs,
+      speed: 1,
+      onTick: () => this.refresh(),
+      onFinish: () => this.finishCombat(),
     })
+    this.runner.start()
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.runner?.stop())
   }
 
-  private stopTimer(): void {
-    if (!this.timer) return
-    this.time.removeEvent(this.timer)
-    this.timer = null
-  }
-
-  private onTick(): void {
-    if (this.state.winner) return
-
-    tick(this.state)
-    this.refresh()
-
-    if (this.state.winner) {
-      this.stopTimer()
-      this.time.delayedCall(RESULT_DELAY_MS, () => this.showResults())
-    }
+  private finishCombat(): void {
+    this.runner?.stop()
+    this.time.delayedCall(RESULT_DELAY_MS, () => this.showResults())
   }
 
   private toggleSpeed(): void {
-    if (this.state.winner) return
+    if (this.state.winner || !this.runner) return
 
-    this.speed = otherSpeed(this.speed)
-    this.speedLabel.setText(`Скорость: ${this.speed}x`)
-
-    if (this.timer) {
-      this.stopTimer()
-      this.startTimer()
-    }
+    this.runner.setSpeed(otherSpeed(this.runner.currentSpeed))
+    this.speedLabel.setText(`Скорость: ${this.runner.currentSpeed}x`)
   }
 
   private refresh(): void {

@@ -5,9 +5,11 @@ import { loadCards } from './cards.ts'
 import type { Combatant } from './combat.ts'
 import {
   createDungeon,
+  finishDungeonRound,
   playDungeonRound,
   type DungeonRoundResult,
   type DungeonState,
+  type PreparedDungeonRound,
 } from './dungeon.ts'
 import { restockShop } from './economy.ts'
 import { createMetaRun, MetaStore, type MetaRun, type MetaState } from './meta.ts'
@@ -376,14 +378,21 @@ export function resolveRun(
   }
 }
 
-/** Resolves a round through `MetaStore`, so the snapshot is autosaved. */
+/**
+ * Resolves a round through `MetaStore`, so the snapshot is autosaved. Pass a
+ * `prepared` round when the view animated the combat and wants to commit that
+ * exact result instead of re-running it.
+ */
 export function playMetaDungeonRound(
   store: MetaStore,
   run: MetaRun,
   cardId: string,
   enemy: Combatant,
+  prepared?: PreparedDungeonRound,
 ): DungeonRoundResult {
-  const result = playDungeonRound(run.dungeon, cardId, enemy)
+  const result = prepared
+    ? finishDungeonRound(run.dungeon, prepared)
+    : playDungeonRound(run.dungeon, cardId, enemy)
   run.round = run.dungeon.round
   run.seed = run.dungeon.seed
   store.recordRound(run)

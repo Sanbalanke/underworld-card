@@ -1,10 +1,14 @@
 import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
 import { loadCards } from '../engine/cards.ts'
+import type { Side } from '../engine/combat.ts'
 import {
   availableCardIds,
   canDeployCard,
   isEliminated,
+  prepareDungeonRound,
+  type DungeonRoundResult,
+  type PreparedDungeonRound,
 } from '../engine/dungeon.ts'
 import {
   canEvacuate,
@@ -34,9 +38,18 @@ import {
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
+import { CombatRunner } from './combatRunner.ts'
 import { runResultView } from './dungeonResults.ts'
+import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
-import { CLASS_LABELS, FACTION_LABELS, colorToCss } from './presentation.ts'
+import {
+  CLASS_LABELS,
+  FACTION_LABELS,
+  colorToCss,
+  otherSpeed,
+  type SideNames,
+} from './presentation.ts'
+import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 
 const CARD_SCALE = 0.56
@@ -50,6 +63,19 @@ const GRID_GAP = 20
 const GRID_TOP = 170
 const GRID_WIDTH = GRID_COLUMNS * CARD_W + (GRID_COLUMNS - 1) * GRID_GAP
 const GRID_LEFT = (PANEL_X - GRID_WIDTH) / 2
+const DUEL_SCALE = 0.9
+const DUEL_RESULT_DELAY_MS = 500
+
+interface DuelView {
+  prepared: PreparedDungeonRound
+  names: SideNames
+  feed: EventFeed
+  cards: Record<Side, CardView>
+  log: Phaser.GameObjects.Text
+  runner: CombatRunner
+  speedButton: Phaser.GameObjects.Rectangle
+  speedLabel: Phaser.GameObjects.Text
+}
 
 /**
  * Dungeon meta-cycle view. Round resolution, rewards and XP live in
@@ -62,6 +88,7 @@ export class DungeonScene extends Phaser.Scene {
   private definitions: DungeonDefinition[] = []
   private run: MetaRun | null = null
   private resolution: RunResolution | null = null
+  private duel: DuelView | null = null
   private busy = false
 
   constructor() {
@@ -74,6 +101,11 @@ export class DungeonScene extends Phaser.Scene {
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
     this.busy = false
+    this.duel = null
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.duel?.runner.stop()
+      this.duel = null
+    })
 
     const stored = this.store.state.run
     this.run = stored?.kind === 'dungeon' ? stored : null
@@ -457,21 +489,255 @@ export class DungeonScene extends Phaser.Scene {
     if (!config) return
 
     this.busy = true
-    playMetaDungeonRound(
-      this.store,
-      this.run,
-      cardId,
-      enemyCombatant(config, this.cards),
+    const enemy = enemyCombatant(config, this.cards)
+    const prepared = prepareDungeonRound(this.run.dungeon, cardId, enemy)
+    const enemyCard = this.cards.find((entry) => entry.id === config.cardId)
+
+    this.playDuel(prepared, {
+      player: this.cardName(cardId),
+      enemy: enemyCard?.name ?? config.cardId,
+    })
+  }
+
+  /**
+   * Animated duel overlay. The engine state was prepared before the click, so
+   * the runner plays exactly the combat that will be committed afterwards.
+   */
+  private playDuel(prepared: PreparedDungeonRound, names: SideNames): void {
+    const feed = new EventFeed(names, 8)
+    const round = this.run?.dungeon.round ?? prepared.combat.tick
+
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
+      .setInteractive()
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
+      .setStrokeStyle(3, L.color.line)
+
+    this.add
+      .text(VIEW.W / 2, 158, `Дуэль · раунд ${round}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(L.color.gold),
+      })
+      .setOrigin(0.5)
+
+    const cardY = 240
+    const playerCard = new CardView(
+      this,
+      VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE,
+      cardY,
+      this.duelVm(prepared, names, 'player'),
+      DUEL_SCALE,
+    )
+    const enemyCard = new CardView(
+      this,
+      VIEW.W / 2 + 140,
+      cardY,
+      this.duelVm(prepared, names, 'enemy'),
+      DUEL_SCALE,
     )
 
-    const outcome = runOutcome(this.run)
-    if (outcome !== null) {
-      this.busy = false
-      this.finish(outcome)
-      return
+    this.add
+      .text(VIEW.W / 2, cardY + (L.cardH * DUEL_SCALE) / 2, 'VS', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.mute),
+      })
+      .setOrigin(0.5)
+
+    this.add
+      .rectangle(VIEW.W / 2, 820, 1200, 190, L.color.surface2)
+      .setStrokeStyle(2, L.color.line)
+    this.add.text(VIEW.W / 2 - 580, 742, 'Журнал боя', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.ink),
+    })
+    const log = this.add.text(VIEW.W / 2 - 580, 775, '', {
+      fontFamily: L.family.mono,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+      lineSpacing: 3,
+      wordWrap: { width: 1160, useAdvancedWrap: true },
+    })
+
+    const speedButton = this.add
+      .rectangle(VIEW.W / 2 + 560, 158, 220, 48, L.color.overlay)
+      .setStrokeStyle(2, L.color.line)
+      .setInteractive({ useHandCursor: true })
+    const speedLabel = this.add
+      .text(VIEW.W / 2 + 560, 158, 'Скорость: 1x', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.ink),
+      })
+      .setOrigin(0.5)
+
+    speedButton.on('pointerdown', () => {
+      const runner = this.duel?.runner
+      if (!runner) return
+      runner.setSpeed(otherSpeed(runner.currentSpeed))
+      speedLabel.setText(`Скорость: ${runner.currentSpeed}x`)
+    })
+
+    const runner = new CombatRunner(prepared.combat, {
+      tickMs: balance.combat.tickMs,
+      speed: 1,
+      onTick: () => this.refreshDuel(),
+      onFinish: () => this.finishDuel(),
+    })
+
+    this.duel = {
+      prepared,
+      names,
+      feed,
+      cards: { player: playerCard, enemy: enemyCard },
+      log,
+      runner,
+      speedButton,
+      speedLabel,
     }
 
-    this.scene.restart()
+    this.refreshDuel()
+    runner.start()
+  }
+
+  private refreshDuel(): void {
+    const duel = this.duel
+    if (!duel) return
+
+    const update = duel.feed.drain(duel.prepared.combat.events)
+    if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
+
+    duel.cards.player.refresh(this.duelVm(duel.prepared, duel.names, 'player'))
+    duel.cards.enemy.refresh(this.duelVm(duel.prepared, duel.names, 'enemy'))
+  }
+
+  private finishDuel(): void {
+    const duel = this.duel
+    if (!duel || !this.run) return
+
+    duel.runner.stop()
+    this.time.delayedCall(DUEL_RESULT_DELAY_MS, () => {
+      if (!this.run || this.duel !== duel) return
+
+      const result = playMetaDungeonRound(
+        this.store,
+        this.run,
+        duel.prepared.cardId,
+        duel.prepared.enemy,
+        duel.prepared,
+      )
+      this.showRoundResult(duel, result)
+    })
+  }
+
+  private showRoundResult(duel: DuelView, result: DungeonRoundResult): void {
+    const summary = summarizeCombat(duel.prepared.combat, duel.names)
+    if (!summary) return
+
+    const win = result.winner === 'player'
+    const reward = win && this.run ? roundGold(this.run.dungeon.seed, result.round) : 0
+
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
+      .setInteractive()
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, 900, 620, L.color.surface2)
+      .setStrokeStyle(3, win ? L.color.success : L.color.danger)
+
+    this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 240, win ? 'Победа' : 'Поражение', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(win ? L.color.success : L.color.danger),
+      })
+      .setOrigin(0.5)
+    this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 196,
+        `Раунд ${result.round} · ${duel.names.player} HP ${result.hpBefore} → ${result.hpAfter}`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.dim),
+        },
+      )
+      .setOrigin(0.5)
+
+    this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 146, `Тиков: ${summary.ticks}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+
+    summary.rows.forEach((row, index) => {
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 - 96 + index * 40,
+          `${row.name}: урон ${row.dealt} · эффект ${row.effective} · получено ${row.taken}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.ink),
+          },
+        )
+        .setOrigin(0.5)
+    })
+
+    if (reward > 0) {
+      this.add
+        .text(VIEW.W / 2, VIEW.H / 2 + 20, `Золото: +${reward}`, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0.5)
+    }
+
+    const again = this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2 + 200, 260, 58, L.color.accent)
+      .setStrokeStyle(2, L.color.gold)
+      .setInteractive({ useHandCursor: true })
+    this.add
+      .text(VIEW.W / 2, VIEW.H / 2 + 200, 'Дальше', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.ink),
+      })
+      .setOrigin(0.5)
+    again.on('pointerdown', () => {
+      this.duel = null
+      this.busy = false
+      this.scene.restart()
+    })
+  }
+
+  private duelVm(
+    prepared: PreparedDungeonRound,
+    names: SideNames,
+    side: Side,
+  ): CardVM {
+    const combatant = prepared.combat[side]
+    return {
+      id: combatant.cardId,
+      name: names[side],
+      faction: combatant.faction,
+      cls: combatant.cls,
+      level: 1,
+      atk: combatant.atk,
+      hp: combatant.hp,
+      maxHp: combatant.maxHp,
+      xp: 0,
+      xpMax: 1,
+      artifact: side === 'player' ? (this.run?.dungeon.artifacts[0] ?? null) : null,
+      traitActive: prepared.combat.traits[side].length > 0,
+    }
   }
 
   private finish(outcome: 'cleared' | 'evacuated' | 'failed'): void {
@@ -657,6 +923,10 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private cardName(cardId: string): string {
-    return this.cards.find((card) => card.id === cardId)?.name ?? cardId
+    const direct = this.cards.find((card) => card.id === cardId)
+    if (direct) return direct.name
+
+    const base = this.cards.find((card) => card.id === baseCardId(cardId))
+    return base?.name ?? cardId
   }
 }

@@ -4,7 +4,13 @@ import {
   type ArtifactLoadout,
 } from './artifacts.ts'
 import { balance } from './balance.ts'
-import { runCombat, type Combatant, type CombatState, type Side } from './combat.ts'
+import {
+  createCombat,
+  tick,
+  type Combatant,
+  type CombatState,
+  type Side,
+} from './combat.ts'
 import {
   applyCombatToStats,
   createCardStats,
@@ -45,6 +51,18 @@ export interface DungeonRoundResult {
   hpAfter: number
   healed: number
   stats: RunCardStats
+  combat: CombatState
+}
+
+/**
+ * A round whose combat has been created but not resolved yet. The view uses
+ * this to animate the duel before committing the exact same `CombatState`.
+ */
+export interface PreparedDungeonRound {
+  cardId: string
+  card: RunCard
+  enemy: Combatant
+  hpBefore: number
   combat: CombatState
 }
 
@@ -193,31 +211,45 @@ function benchPrevious(state: DungeonState, nextCardId: string): void {
   if (previous) previous.benchedAtRound = state.round - 1
 }
 
-export function playDungeonRound(
+/**
+ * Validates deployment and creates the combat for this round without mutating
+ * the run. Safe to call before the view animates; `finishDungeonRound` commits.
+ */
+export function prepareDungeonRound(
   state: DungeonState,
   cardId: string,
   enemy: Combatant,
-): DungeonRoundResult {
+): PreparedDungeonRound {
   assertDeployable(state, cardId)
 
-  benchPrevious(state, cardId)
-
   const card = findCard(state, cardId)!
-  const entry = state.rotation[cardId]!
-  entry.benchedAtRound = null
-  entry.lastFoughtRound = state.round
-
   const hpBefore = card.hp
-  const combat = runCombat(card, enemy, {
+  const combat = createCombat(card, enemy, {
     seed: state.seed,
     playerTraits: state.playerTraits ?? bannerTraits(state),
     enemyTraits: [enemy.faction],
     playerArtifacts: state.artifacts,
   })
 
+  return { cardId, card, enemy, hpBefore, combat }
+}
+
+/** Applies a (possibly animated) combat result to the run. */
+export function finishDungeonRound(
+  state: DungeonState,
+  prepared: PreparedDungeonRound,
+): DungeonRoundResult {
+  const { cardId, card, enemy, hpBefore, combat } = prepared
+
+  benchPrevious(state, cardId)
+
+  const entry = state.rotation[cardId]!
+  entry.benchedAtRound = null
+  entry.lastFoughtRound = state.round
+
   const winner: Side = combat.winner ?? 'enemy'
-  // A card that reaches 0 hp is dead even if the enemy died first (tie-break),
-  // so it cannot carry a zero-hp "win" into the next round.
+  // A card that reaches 0 hp is dead even if the enemy died first, so it
+  // cannot carry a zero-hp "win" into the next round.
   const cardDied = combat.player.hp <= 0
 
   const roundStats = createCardStats(cardId)
@@ -253,4 +285,14 @@ export function playDungeonRound(
   state.finished = allEliminated || state.round > balance.dungeon.bossRound
 
   return result
+}
+
+export function playDungeonRound(
+  state: DungeonState,
+  cardId: string,
+  enemy: Combatant,
+): DungeonRoundResult {
+  const prepared = prepareDungeonRound(state, cardId, enemy)
+  while (!prepared.combat.winner) tick(prepared.combat)
+  return finishDungeonRound(state, prepared)
 }
