@@ -3,17 +3,19 @@ import { runResultView } from './dungeonResults.ts'
 import { SCENES } from './routing.ts'
 
 describe('dungeon result view', () => {
-  it('gives a failed run its own title and exits to menu or collection', () => {
+  it('gives a failed run its own title, exits and a fresh start', () => {
     const view = runResultView('failed')
 
     expect(view.title).toBe('Забег провален')
     expect(view.actions.map((action) => action.label)).toEqual([
       'В меню',
       'В коллекцию',
+      'Новая игра',
     ])
     expect(view.actions.map((action) => action.scene)).toEqual([
       SCENES.menu,
       SCENES.collection,
+      SCENES.menu,
     ])
   })
 

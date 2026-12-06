@@ -53,6 +53,7 @@ export type MenuActionId =
   | 'shop'
   | 'dungeon'
   | 'tournament'
+  | 'new-game'
 
 export interface MenuAction {
   id: MenuActionId
@@ -87,6 +88,12 @@ export function menuActions(state: MetaState): MenuAction[] {
       label: '→ Турнир',
       target: null,
       note: 'в P3',
+    },
+    {
+      id: 'new-game',
+      label: 'Новая игра',
+      target: null,
+      note: 'сброс',
     },
   ]
 }

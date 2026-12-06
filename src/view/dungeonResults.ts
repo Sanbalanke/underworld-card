@@ -5,6 +5,8 @@ export interface RunResultAction {
   label: string
   scene: SceneKey
   primary: boolean
+  /** Wipes the save and starts a fresh starter game before leaving. */
+  reset?: boolean
 }
 
 export interface RunResultView {
@@ -22,6 +24,12 @@ export function runResultView(outcome: RunOutcome): RunResultView {
       actions: [
         { label: 'В меню', scene: SCENES.menu, primary: true },
         { label: 'В коллекцию', scene: SCENES.collection, primary: false },
+        {
+          label: 'Новая игра',
+          scene: SCENES.menu,
+          primary: false,
+          reset: true,
+        },
       ],
     }
   }

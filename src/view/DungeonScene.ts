@@ -889,6 +889,7 @@ export class DungeonScene extends Phaser.Scene {
         action.label,
         action.scene,
         action.primary,
+        action.reset,
       )
     })
   }
@@ -901,12 +902,16 @@ export class DungeonScene extends Phaser.Scene {
     label: string,
     scene: string,
     primary: boolean,
+    reset = false,
   ): void {
     const rect = this.add
       .rectangle(x, y, width, height, primary ? L.color.accent : L.color.surface)
       .setStrokeStyle(2, primary ? L.color.gold : L.color.line)
       .setInteractive({ useHandCursor: true })
-    rect.on('pointerdown', () => this.scene.start(scene))
+    rect.on('pointerdown', () => {
+      if (reset) this.store.newGame()
+      this.scene.start(scene)
+    })
 
     this.add
       .text(x, y, label, {

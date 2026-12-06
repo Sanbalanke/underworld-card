@@ -103,7 +103,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private buildButton(action: MenuAction, y: number): void {
-    const active = action.target !== null
+    const active = action.target !== null || action.id === 'new-game'
     const rect = this.add
       .rectangle(
         VIEW.W / 2,
@@ -137,6 +137,12 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private activate(action: MenuAction): void {
+    if (action.id === 'new-game') {
+      this.store.newGame()
+      this.scene.restart()
+      return
+    }
+
     if (action.target !== null) {
       this.scene.start(action.target)
       return

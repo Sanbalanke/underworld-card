@@ -6,6 +6,7 @@ import type { Combatant } from './combat.ts'
 import {
   createDungeon,
   finishDungeonRound,
+  isStuck,
   playDungeonRound,
   type DungeonRoundResult,
   type DungeonState,
@@ -320,6 +321,12 @@ export function runOutcome(run: MetaRun): RunOutcome | null {
   )
   if (allEliminated) return 'failed'
   if (run.dungeon.finished) return 'failed'
+
+  // A resumed run can already be stuck without `finished` being set (for
+  // example an old snapshot where every regular died while the boss is still
+  // locked). Treat a round with no deployable card as a failure immediately,
+  // before the player ever reaches the picker.
+  if (isStuck(run.dungeon)) return 'failed'
 
   return null
 }
