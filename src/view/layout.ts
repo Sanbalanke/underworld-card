@@ -4,6 +4,8 @@ export const L = {
   margin: 32,
   gap: 16,
   headerH: 96,
+  /** Inner left/right padding of the large framed panels. */
+  panelPad: 48,
   panelW: 430,
   cardW: 300,
   cardH: 420,

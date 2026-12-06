@@ -41,10 +41,20 @@ const CARD_W = L.cardW * CARD_SCALE
 const CARD_H = L.cardH * CARD_SCALE
 const CARD_GAP = 24
 const CARD_TOP = 230
-const PLAYER_X = 220
-const ENEMY_X = VIEW.W - 220 - CARD_W * 3 - CARD_GAP * 2
 const DUEL_SCALE = 0.86
 const DUEL_RESULT_DELAY_MS = 520
+
+const PANEL_W = 1640
+const PANEL_H = 900
+const PANEL_CENTER_X = VIEW.W / 2
+const PANEL_CENTER_Y = VIEW.H / 2 + 24
+const PANEL_LEFT = PANEL_CENTER_X - PANEL_W / 2
+const PANEL_RIGHT = PANEL_CENTER_X + PANEL_W / 2
+const PANEL_TOP = PANEL_CENTER_Y - PANEL_H / 2
+const CONTENT_LEFT = PANEL_LEFT + L.panelPad
+const CONTENT_WIDTH = PANEL_W - L.panelPad * 2
+const LEFT_HALF_CENTER = (PANEL_LEFT + PANEL_CENTER_X) / 2
+const RIGHT_HALF_CENTER = (PANEL_CENTER_X + PANEL_RIGHT) / 2
 
 const FACTIONS: readonly Faction[] = ['light', 'darkness', 'horde', 'demon']
 
@@ -114,7 +124,7 @@ export class TournamentScene extends Phaser.Scene {
   private buildBackground(): void {
     this.add.rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, L.color.bg)
     this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2 + 24, 1640, 900, L.color.surface)
+      .rectangle(PANEL_CENTER_X, PANEL_CENTER_Y, PANEL_W, PANEL_H, L.color.surface)
       .setStrokeStyle(2, L.color.line)
   }
 
@@ -149,7 +159,7 @@ export class TournamentScene extends Phaser.Scene {
 
     this.buildHeader('Турнир', `${rounds} раунда · арендные бойцы · ставка ${bet} за раунд`)
 
-    this.add.text(L.margin, 150, 'Правила банка', {
+    this.add.text(CONTENT_LEFT, 150, 'Правила банка', {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.gold),
@@ -159,41 +169,43 @@ export class TournamentScene extends Phaser.Scene {
       'Бойцы арендные, коллекция и отряд не используются.',
       `Раунды: ${balance.tournament.roundSizes.join(' / ')} бойцов, уровень аренды ${balance.tournament.borrowedLevelsByRound.join(' / ')}.`,
       `В начале каждого раунда ${bet} золота уходит в банк.`,
-      'Победа во всех трёх раундах возвращает банк. Поражение забирает внесённое.',
+      'Победа во всех трёх раундах выплачивает банк вам; поражение в любом раунде забирает внесённое.',
       `Замены арендной линии: случайная ${balance.economy.swapRandomCost}, по фракции ${balance.economy.swapFactionCost} — по одному разу за раунд.`,
     ]
 
     rules.forEach((line, index) => {
-      this.add.text(L.margin + 20, 200 + index * 44, `· ${line}`, {
+      this.add.text(CONTENT_LEFT, 200 + index * 44, `· ${line}`, {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.ink),
-        wordWrap: { width: 900, useAdvancedWrap: true },
+        wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
       })
     })
 
-    this.add.text(L.margin, 500, `В банке сейчас: 0`, {
+    this.add.text(CONTENT_LEFT, 500, `В банке сейчас: 0`, {
       fontFamily: L.family.sans,
       fontSize: L.font.body,
       color: colorToCss(L.color.dim),
+      wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
     })
-    this.add.text(L.margin, 536, `Ставка: ${bet} · на счету: ${this.store.state.gold}`, {
+    this.add.text(CONTENT_LEFT, 536, `Ставка: ${bet} · на счету: ${this.store.state.gold}`, {
       fontFamily: L.family.sans,
       fontSize: L.font.h2,
       color: colorToCss(
         canStartTournament(this.store.state) ? L.color.success : L.color.warning,
       ),
+      wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
     })
 
     const message = this.add
-      .text(VIEW.W / 2, 860, '', {
+      .text(PANEL_CENTER_X, 860, '', {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
       })
       .setOrigin(0.5)
 
-    this.button(VIEW.W / 2, 790, 460, 70, 'Начать турнир', () => {
+    this.button(PANEL_CENTER_X, 790, 460, 70, 'Начать турнир', () => {
       const result = startTournament(this.store)
       if (!result.ok) {
         message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
@@ -217,37 +229,55 @@ export class TournamentScene extends Phaser.Scene {
       `Банк: ${tournament.pot} · ставка ${bet} за раунд · арендные бойцы`,
     )
 
-    this.add.text(L.margin, 120, 'Бойцы арендные, коллекция не используется.', {
-      fontFamily: L.family.sans,
-      fontSize: L.font.body,
-      color: colorToCss(L.color.xp),
-    })
+    this.add
+      .text(CONTENT_LEFT, PANEL_TOP + 18, 'Бойцы арендные, коллекция не используется.', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.xp),
+        wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
+      })
 
-    this.add.text(PLAYER_X, 170, `Ваша арендная линия · уровень ${balance.tournament.borrowedLevelsByRound[run.round - 1] ?? 1}`, {
-      fontFamily: L.family.serif,
-      fontSize: L.font.h2,
-      color: colorToCss(L.color.gold),
-    })
-    this.add.text(ENEMY_X, 170, 'Арендные враги раунда', {
-      fontFamily: L.family.serif,
-      fontSize: L.font.h2,
-      color: colorToCss(L.color.danger),
-    })
+    this.add
+      .text(
+        LEFT_HALF_CENTER,
+        170,
+        `Ваша арендная линия · уровень ${balance.tournament.borrowedLevelsByRound[run.round - 1] ?? 1}`,
+        {
+          fontFamily: L.family.serif,
+          fontSize: L.font.h2,
+          color: colorToCss(L.color.gold),
+          align: 'center',
+          wordWrap: { width: PANEL_W / 2 - L.panelPad, useAdvancedWrap: true },
+        },
+      )
+      .setOrigin(0.5, 0)
 
+    this.add
+      .text(RIGHT_HALF_CENTER, 170, 'Арендные враги раунда', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.danger),
+        align: 'center',
+        wordWrap: { width: PANEL_W / 2 - L.panelPad, useAdvancedWrap: true },
+      })
+      .setOrigin(0.5, 0)
+
+    const playerStart = this.lineStart(LEFT_HALF_CENTER, run.dungeon.cards.length)
     run.dungeon.cards.forEach((card, index) => {
       new CardView(
         this,
-        PLAYER_X + index * (CARD_W + CARD_GAP),
+        playerStart + index * (CARD_W + CARD_GAP),
         CARD_TOP,
         this.rentedVm(card),
         CARD_SCALE,
       )
     })
 
+    const enemyStart = this.lineStart(RIGHT_HALF_CENTER, tournament.enemyLine.length)
     tournament.enemyLine.forEach((card, index) => {
       new CardView(
         this,
-        ENEMY_X + index * (CARD_W + CARD_GAP),
+        enemyStart + index * (CARD_W + CARD_GAP),
         CARD_TOP,
         this.rentedVm(card),
         CARD_SCALE,
@@ -255,7 +285,7 @@ export class TournamentScene extends Phaser.Scene {
     })
 
     this.add
-      .text(VIEW.W / 2, CARD_TOP + CARD_H / 2, 'VS', {
+      .text(PANEL_CENTER_X, CARD_TOP + CARD_H / 2, 'VS', {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.mute),
@@ -264,7 +294,20 @@ export class TournamentScene extends Phaser.Scene {
 
     this.buildSwaps(run)
 
-    this.button(VIEW.W / 2, 930, 460, 72, 'В бой', () => this.beginBattle(), true)
+    this.add
+      .text(PANEL_CENTER_X, 864, `Банк турнира: ${tournament.pot}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.gold),
+      })
+      .setOrigin(0.5)
+
+    this.button(PANEL_CENTER_X, 930, 460, 72, 'В бой', () => this.beginBattle(), true)
+  }
+
+  private lineStart(centerX: number, count: number): number {
+    const width = count * CARD_W + Math.max(count - 1, 0) * CARD_GAP
+    return centerX - width / 2
   }
 
   private buildSwaps(run: ActiveTournamentRun): void {
@@ -273,7 +316,7 @@ export class TournamentScene extends Phaser.Scene {
     const factionLimit = balance.tournament.swapsPerRound.faction
 
     this.add
-      .text(VIEW.W / 2, 556, 'Замены арендной линии', {
+      .text(PANEL_CENTER_X, 556, 'Замены арендной линии', {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -281,16 +324,23 @@ export class TournamentScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     this.add
-      .text(VIEW.W / 2, 588, 'Меняют только вашу аренду, коллекция и золото отряда не трогаются', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(L.color.dim),
-      })
-      .setOrigin(0.5)
+      .text(
+        PANEL_CENTER_X,
+        588,
+        `Замены тратят ваше золото (${balance.economy.swapRandomCost} / ${balance.economy.swapFactionCost}), но не трогают коллекцию и отряд.`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.dim),
+          align: 'center',
+          wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
+        },
+      )
+      .setOrigin(0.5, 0)
 
     this.swapButton(
       'random',
-      VIEW.W / 2 - 180,
+      PANEL_CENTER_X - 180,
       660,
       `Случайная · ${balance.economy.swapRandomCost}`,
       randomLimit - tournament.swaps.random,
@@ -298,7 +348,7 @@ export class TournamentScene extends Phaser.Scene {
     )
     this.swapButton(
       'faction',
-      VIEW.W / 2 + 180,
+      PANEL_CENTER_X + 180,
       660,
       `Фракция · ${balance.economy.swapFactionCost}`,
       factionLimit - tournament.swaps.faction,
@@ -306,7 +356,7 @@ export class TournamentScene extends Phaser.Scene {
     )
 
     const footer = this.add
-      .text(VIEW.W / 2, 800, '', {
+      .text(PANEL_CENTER_X, 800, '', {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(FACTION_COLORS[this.factionChoice]),
@@ -336,7 +386,7 @@ export class TournamentScene extends Phaser.Scene {
     }
 
     FACTIONS.forEach((faction, index) => {
-      const x = VIEW.W / 2 - 270 + index * 180
+      const x = PANEL_CENTER_X - 270 + index * 180
       const rect = this.add
         .rectangle(
           x,
