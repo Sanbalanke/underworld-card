@@ -1,3 +1,4 @@
+import { balance } from '../engine/balance.ts'
 import type { MetaState } from '../engine/meta.ts'
 
 /** Single source of scene keys used by the router and scene navigation. */
@@ -7,6 +8,7 @@ export const SCENES = {
   collection: 'collection',
   shop: 'shop',
   dungeon: 'dungeon',
+  tournament: 'tournament',
   combat: 'combat',
 } as const
 
@@ -63,15 +65,15 @@ export interface MenuAction {
   note: string | null
 }
 
-export const TOURNAMENT_STUB = 'Турнир появится в P3'
-
 export function activeRunRound(state: MetaState): number | null {
   return state.run?.round ?? null
 }
 
-/** Menu buttons and their targets; the run button reflects the saved run. */
+/** Menu buttons and their targets; run buttons reflect the saved run. */
 export function menuActions(state: MetaState): MenuAction[] {
-  const round = activeRunRound(state)
+  const dungeonRun = state.run?.kind === 'dungeon' ? state.run : null
+  const tournamentRun = state.run?.kind === 'tournament' ? state.run : null
+  const bet = balance.economy.tournamentBetPerRound
 
   return [
     { id: 'collection', label: '→ Коллекция', target: SCENES.collection, note: null },
@@ -79,15 +81,26 @@ export function menuActions(state: MetaState): MenuAction[] {
     { id: 'squad', label: '→ Отряд', target: SCENES.squad, note: null },
     {
       id: 'dungeon',
-      label: round === null ? '→ Новый забег' : `Продолжить забег · раунд ${round}`,
+      label:
+        dungeonRun?.round != null
+          ? `Продолжить забег · раунд ${dungeonRun.round}`
+          : '→ Новый забег',
       target: SCENES.dungeon,
-      note: round === null ? null : 'сохранённый забег',
+      note: dungeonRun === null ? null : 'сохранённый забег',
     },
     {
       id: 'tournament',
-      label: '→ Турнир',
-      target: null,
-      note: 'в P3',
+      label:
+        tournamentRun?.tournament && !tournamentRun.tournament.finished
+          ? `Продолжить турнир · раунд ${tournamentRun.round}`
+          : '→ Турнир',
+      target: SCENES.tournament,
+      note:
+        tournamentRun?.tournament && !tournamentRun.tournament.finished
+          ? null
+          : state.gold < bet
+            ? `нужно ${bet} золота`
+            : `ставка ${bet}`,
     },
     {
       id: 'new-game',

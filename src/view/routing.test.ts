@@ -7,7 +7,6 @@ import {
   MAIN_NAV,
   SCENE_KEYS,
   SCENES,
-  TOURNAMENT_STUB,
   activeRunRound,
   menuActions,
   resolveScene,
@@ -23,7 +22,7 @@ describe('scene routing', () => {
     expect(SCENE_KEYS).toContain(SCENES.menu)
   })
 
-  it('reaches collection, shop, squad and dungeon from the menu', () => {
+  it('reaches collection, shop, squad, dungeon and tournament from the menu', () => {
     const actions = menuActions(createNewGame())
     const targets = actions
       .map((action) => action.target)
@@ -34,6 +33,7 @@ describe('scene routing', () => {
       SCENES.shop,
       SCENES.squad,
       SCENES.dungeon,
+      SCENES.tournament,
     ])
 
     for (const target of targets) {
@@ -120,12 +120,11 @@ describe('menu run action', () => {
   })
 })
 
-describe('tournament stub', () => {
-  it('keeps the button on the menu and shows the P3 note', () => {
+describe('tournament entry', () => {
+  it('keeps the button active and routes to the tournament scene', () => {
     const action = menuActions(createNewGame()).find((item) => item.id === 'tournament')
 
-    expect(action?.target).toBeNull()
-    expect(action?.note).toBe('в P3')
-    expect(TOURNAMENT_STUB).toMatch(/P3/)
+    expect(action?.target).toBe(SCENES.tournament)
+    expect(action?.note).toBe('ставка 100')
   })
 })

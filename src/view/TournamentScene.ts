@@ -1,0 +1,867 @@
+import Phaser from 'phaser'
+import { balance } from '../engine/balance.ts'
+import { loadCards } from '../engine/cards.ts'
+import type { Combatant, CombatState, Side } from '../engine/combat.ts'
+import { MetaStore, type MetaRun } from '../engine/meta.ts'
+import {
+  canStartTournament,
+  commitTournamentRound,
+  isTournamentRun,
+  prepareTournamentRound,
+  startTournament,
+  swapTournamentCard,
+  tournamentBet,
+  tournamentRounds,
+  type ActiveTournamentRun,
+  type PreparedTournamentRound,
+  type TournamentResolution,
+  type TournamentSwapKind,
+} from '../engine/tournamentMeta.ts'
+import { baseCardId } from '../engine/squad.ts'
+import type { Card, Faction } from '../engine/types.ts'
+import { CardView, type CardVM } from './CardView.ts'
+import { attachAutosaveIndicator } from './autosave.ts'
+import { CombatRunner } from './combatRunner.ts'
+import { EventFeed } from './eventFeed.ts'
+import { L, VIEW } from './layout.ts'
+import { addSceneNav } from './navBar.ts'
+import {
+  FACTION_COLORS,
+  FACTION_LABELS,
+  colorToCss,
+  defaultSpeed,
+  formatEvent,
+  otherSpeed,
+  type SideNames,
+} from './presentation.ts'
+import { SCENES } from './routing.ts'
+
+const CARD_SCALE = 0.62
+const CARD_W = L.cardW * CARD_SCALE
+const CARD_H = L.cardH * CARD_SCALE
+const CARD_GAP = 24
+const CARD_TOP = 230
+const PLAYER_X = 220
+const ENEMY_X = VIEW.W - 220 - CARD_W * 3 - CARD_GAP * 2
+const DUEL_SCALE = 0.86
+const DUEL_RESULT_DELAY_MS = 520
+
+const FACTIONS: readonly Faction[] = ['light', 'darkness', 'horde', 'demon']
+
+interface DuelView {
+  layer: Phaser.GameObjects.Container
+  state: CombatState
+  names: SideNames
+  feed: EventFeed
+  cards: Record<Side, CardView>
+  log: Phaser.GameObjects.Text
+  runner: CombatRunner
+  highlights: Record<Side, Phaser.GameObjects.Rectangle>
+  speedLabel: Phaser.GameObjects.Text
+}
+
+/**
+ * Tournament meta view. Rentals, pot, swaps and round resolution live in
+ * `tournamentMeta.ts`; this scene only renders the saved run and forwards
+ * decisions through `MetaStore`, which autosaves after every step.
+ */
+export class TournamentScene extends Phaser.Scene {
+  private store!: MetaStore
+  private cards: Card[] = []
+  private run: MetaRun | null = null
+  private factionChoice: Faction = 'light'
+  private speed = defaultSpeed()
+  private busy = false
+  private relay: PreparedTournamentRound | null = null
+  private relayIndex = 0
+  private duel: DuelView | null = null
+
+  constructor() {
+    super(SCENES.tournament)
+  }
+
+  create(): void {
+    this.store = MetaStore.load()
+    attachAutosaveIndicator(this, this.store)
+    this.cards = loadCards()
+    this.busy = false
+    this.relay = null
+    this.relayIndex = 0
+    this.duel = null
+    this.run = isTournamentRun(this.store.state.run) ? this.store.state.run : null
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.duel?.runner.stop()
+      this.duel = null
+    })
+
+    this.buildBackground()
+
+    const run = this.run
+    if (!run || !isTournamentRun(run)) {
+      this.buildStart()
+      return
+    }
+
+    if (run.tournament.finished) {
+      this.buildResults(run)
+      return
+    }
+
+    this.buildRound(run)
+  }
+
+  private buildBackground(): void {
+    this.add.rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, L.color.bg)
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2 + 24, 1640, 900, L.color.surface)
+      .setStrokeStyle(2, L.color.line)
+  }
+
+  private buildHeader(title: string, subtitle: string): void {
+    const titleText = this.add.text(L.margin, 28, title, {
+      fontFamily: L.family.serif,
+      fontSize: L.font.title,
+      color: colorToCss(L.color.ink),
+    })
+
+    this.add.text(L.margin, 70, subtitle, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+    })
+
+    const navStartX = Math.max(L.margin + 200, L.margin + titleText.width + 48)
+    addSceneNav(this, SCENES.tournament, 38, navStartX)
+
+    this.add
+      .text(VIEW.W - L.margin, 28, `Золото: ${this.store.state.gold}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.gold),
+      })
+      .setOrigin(1, 0)
+  }
+
+  private buildStart(): void {
+    const bet = tournamentBet()
+    const rounds = tournamentRounds()
+
+    this.buildHeader('Турнир', `${rounds} раунда · арендные бойцы · ставка ${bet} за раунд`)
+
+    this.add.text(L.margin, 150, 'Правила банка', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.gold),
+    })
+
+    const rules = [
+      'Бойцы арендные, коллекция и отряд не используются.',
+      `Раунды: ${balance.tournament.roundSizes.join(' / ')} бойцов, уровень аренды ${balance.tournament.borrowedLevelsByRound.join(' / ')}.`,
+      `В начале каждого раунда ${bet} золота уходит в банк.`,
+      'Победа во всех трёх раундах возвращает банк. Поражение забирает внесённое.',
+      `Замены арендной линии: случайная ${balance.economy.swapRandomCost}, по фракции ${balance.economy.swapFactionCost} — по одному разу за раунд.`,
+    ]
+
+    rules.forEach((line, index) => {
+      this.add.text(L.margin + 20, 200 + index * 44, `· ${line}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.ink),
+        wordWrap: { width: 900, useAdvancedWrap: true },
+      })
+    })
+
+    this.add.text(L.margin, 500, `В банке сейчас: 0`, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.body,
+      color: colorToCss(L.color.dim),
+    })
+    this.add.text(L.margin, 536, `Ставка: ${bet} · на счету: ${this.store.state.gold}`, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.h2,
+      color: colorToCss(
+        canStartTournament(this.store.state) ? L.color.success : L.color.warning,
+      ),
+    })
+
+    const message = this.add
+      .text(VIEW.W / 2, 860, '', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.warning),
+      })
+      .setOrigin(0.5)
+
+    this.button(VIEW.W / 2, 790, 460, 70, 'Начать турнир', () => {
+      const result = startTournament(this.store)
+      if (!result.ok) {
+        message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
+        return
+      }
+      this.scene.restart()
+    }, canStartTournament(this.store.state))
+
+    if (!canStartTournament(this.store.state)) {
+      message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
+    }
+  }
+
+  private buildRound(run: ActiveTournamentRun): void {
+    const tournament = run.tournament
+    const total = tournamentRounds()
+    const bet = tournamentBet()
+
+    this.buildHeader(
+      `Турнир · раунд ${run.round}/${total}`,
+      `Банк: ${tournament.pot} · ставка ${bet} за раунд · арендные бойцы`,
+    )
+
+    this.add.text(L.margin, 120, 'Бойцы арендные, коллекция не используется.', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.body,
+      color: colorToCss(L.color.xp),
+    })
+
+    this.add.text(PLAYER_X, 170, `Ваша арендная линия · уровень ${balance.tournament.borrowedLevelsByRound[run.round - 1] ?? 1}`, {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.gold),
+    })
+    this.add.text(ENEMY_X, 170, 'Арендные враги раунда', {
+      fontFamily: L.family.serif,
+      fontSize: L.font.h2,
+      color: colorToCss(L.color.danger),
+    })
+
+    run.dungeon.cards.forEach((card, index) => {
+      new CardView(
+        this,
+        PLAYER_X + index * (CARD_W + CARD_GAP),
+        CARD_TOP,
+        this.rentedVm(card),
+        CARD_SCALE,
+      )
+    })
+
+    tournament.enemyLine.forEach((card, index) => {
+      new CardView(
+        this,
+        ENEMY_X + index * (CARD_W + CARD_GAP),
+        CARD_TOP,
+        this.rentedVm(card),
+        CARD_SCALE,
+      )
+    })
+
+    this.add
+      .text(VIEW.W / 2, CARD_TOP + CARD_H / 2, 'VS', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(L.color.mute),
+      })
+      .setOrigin(0.5)
+
+    this.buildSwaps(run)
+
+    this.button(VIEW.W / 2, 930, 460, 72, 'В бой', () => this.beginBattle(), true)
+  }
+
+  private buildSwaps(run: ActiveTournamentRun): void {
+    const tournament = run.tournament
+    const randomLimit = balance.tournament.swapsPerRound.random
+    const factionLimit = balance.tournament.swapsPerRound.faction
+
+    this.add
+      .text(VIEW.W / 2, 556, 'Замены арендной линии', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.ink),
+      })
+      .setOrigin(0.5)
+
+    this.add
+      .text(VIEW.W / 2, 588, 'Меняют только вашу аренду, коллекция и золото отряда не трогаются', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+
+    this.swapButton(
+      'random',
+      VIEW.W / 2 - 180,
+      660,
+      `Случайная · ${balance.economy.swapRandomCost}`,
+      randomLimit - tournament.swaps.random,
+      balance.economy.swapRandomCost,
+    )
+    this.swapButton(
+      'faction',
+      VIEW.W / 2 + 180,
+      660,
+      `Фракция · ${balance.economy.swapFactionCost}`,
+      factionLimit - tournament.swaps.faction,
+      balance.economy.swapFactionCost,
+    )
+
+    const footer = this.add
+      .text(VIEW.W / 2, 800, '', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(FACTION_COLORS[this.factionChoice]),
+      })
+      .setOrigin(0.5)
+
+    const chips: Array<{
+      faction: Faction
+      rect: Phaser.GameObjects.Rectangle
+      label: Phaser.GameObjects.Text
+    }> = []
+
+    const paint = (): void => {
+      for (const chip of chips) {
+        const selected = chip.faction === this.factionChoice
+        chip.rect.setFillStyle(selected ? L.color.overlay : L.color.surface2)
+        chip.rect.setStrokeStyle(
+          2,
+          selected ? FACTION_COLORS[chip.faction] : L.color.line,
+        )
+        chip.label.setColor(colorToCss(selected ? L.color.ink : L.color.dim))
+      }
+
+      footer
+        .setText(`Фракция для замены: ${FACTION_LABELS[this.factionChoice]}`)
+        .setColor(colorToCss(FACTION_COLORS[this.factionChoice]))
+    }
+
+    FACTIONS.forEach((faction, index) => {
+      const x = VIEW.W / 2 - 270 + index * 180
+      const rect = this.add
+        .rectangle(
+          x,
+          748,
+          160,
+          44,
+          faction === this.factionChoice ? L.color.overlay : L.color.surface2,
+        )
+        .setStrokeStyle(2, L.color.line)
+        .setInteractive({ useHandCursor: true })
+      rect.on('pointerdown', () => {
+        this.factionChoice = faction
+        paint()
+      })
+
+      const label = this.add
+        .text(x, 748, FACTION_LABELS[faction], {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.dim),
+        })
+        .setOrigin(0.5)
+
+      chips.push({ faction, rect, label })
+    })
+
+    paint()
+  }
+
+  private swapButton(
+    kind: TournamentSwapKind,
+    x: number,
+    y: number,
+    label: string,
+    left: number,
+    cost: number,
+  ): void {
+    const run = this.run
+    if (!isTournamentRun(run)) return
+
+    const affordable = this.store.state.gold >= cost
+    const available = left > 0 && affordable && !run.tournament.finished && !this.busy
+
+    this.button(x, y, 320, 60, label, () => this.doSwap(kind), available)
+
+    const note =
+      left <= 0
+        ? 'Лимит за раунд исчерпан'
+        : !affordable
+          ? `Не хватает золота (${cost})`
+          : `Осталось: ${left}`
+
+    this.add
+      .text(x, y + 42, note, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(left <= 0 || !affordable ? L.color.mute : L.color.success),
+      })
+      .setOrigin(0.5)
+  }
+
+  private doSwap(kind: TournamentSwapKind): void {
+    if (!this.run || !isTournamentRun(this.run) || this.busy) return
+
+    const result = swapTournamentCard(
+      this.store,
+      this.run,
+      kind,
+      this.factionChoice,
+    )
+
+    if (!result.ok) return
+    this.scene.restart()
+  }
+
+  private beginBattle(): void {
+    if (!this.run || !isTournamentRun(this.run) || this.busy) return
+
+    this.busy = true
+    this.relay = prepareTournamentRound(this.run)
+    this.relayIndex = 0
+    this.showNextDuel()
+  }
+
+  private showNextDuel(): void {
+    const prepared = this.relay
+    const run = this.run
+    if (!prepared || !run || !isTournamentRun(run)) return
+
+    const state = prepared.replays[this.relayIndex]
+    if (!state) {
+      this.finishRelay()
+      return
+    }
+
+    const names: SideNames = {
+      player: this.cardName(state.player.cardId),
+      enemy: this.cardName(state.enemy.cardId),
+    }
+    const layer = this.add.container(0, 0)
+
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.84)
+        .setInteractive(),
+    )
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
+        .setStrokeStyle(3, L.color.line),
+    )
+    layer.add(
+      this.add
+        .text(
+          VIEW.W / 2,
+          158,
+          `Эстафета · раунд ${run.round} · дуэль ${this.relayIndex + 1}/${prepared.replays.length}`,
+          {
+            fontFamily: L.family.serif,
+            fontSize: L.font.title,
+            color: colorToCss(L.color.gold),
+          },
+        )
+        .setOrigin(0.5),
+    )
+
+    const initiative = state.events.find((event) => event.type === 'initiative')
+    if (initiative) {
+      layer.add(
+        this.add
+          .text(VIEW.W / 2, 198, formatEvent(initiative, names), {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.gold),
+          })
+          .setOrigin(0.5),
+      )
+    }
+
+    const cardY = 240
+    const playerX = VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE
+    const enemyX = VIEW.W / 2 + 140
+    const centerY = cardY + (L.cardH * DUEL_SCALE) / 2
+    const highlightWidth = L.cardW * DUEL_SCALE + 16
+    const highlightHeight = L.cardH * DUEL_SCALE + 16
+
+    const highlights: Record<Side, Phaser.GameObjects.Rectangle> = {
+      player: this.add
+        .rectangle(
+          playerX + (L.cardW * DUEL_SCALE) / 2,
+          centerY,
+          highlightWidth,
+          highlightHeight,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0),
+      enemy: this.add
+        .rectangle(
+          enemyX + (L.cardW * DUEL_SCALE) / 2,
+          centerY,
+          highlightWidth,
+          highlightHeight,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0),
+    }
+    layer.add(highlights.player)
+    layer.add(highlights.enemy)
+
+    const playerCard = new CardView(
+      this,
+      playerX,
+      cardY,
+      this.duelVm(state.player, names.player),
+      DUEL_SCALE,
+    )
+    const enemyCard = new CardView(
+      this,
+      enemyX,
+      cardY,
+      this.duelVm(state.enemy, names.enemy),
+      DUEL_SCALE,
+    )
+    layer.add(playerCard)
+    layer.add(enemyCard)
+
+    layer.add(
+      this.add
+        .text(VIEW.W / 2, centerY, 'VS', {
+          fontFamily: L.family.serif,
+          fontSize: L.font.h2,
+          color: colorToCss(L.color.mute),
+        })
+        .setOrigin(0.5),
+    )
+
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, 820, 1200, 190, L.color.surface2)
+        .setStrokeStyle(2, L.color.line),
+    )
+    layer.add(
+      this.add.text(VIEW.W / 2 - 580, 742, 'Журнал боя', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.ink),
+      }),
+    )
+    const log = this.add.text(VIEW.W / 2 - 580, 775, '', {
+      fontFamily: L.family.mono,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+      lineSpacing: 3,
+      wordWrap: { width: 1160, useAdvancedWrap: true },
+    })
+    layer.add(log)
+
+    const speedButton = this.add
+      .rectangle(VIEW.W / 2 + 560, 158, 220, 48, L.color.overlay)
+      .setStrokeStyle(2, L.color.line)
+      .setInteractive({ useHandCursor: true })
+    const speedLabel = this.add
+      .text(VIEW.W / 2 + 560, 158, `Скорость: ${this.speed}x`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.ink),
+      })
+      .setOrigin(0.5)
+    layer.add(speedButton)
+    layer.add(speedLabel)
+
+    speedButton.on('pointerdown', () => {
+      const duel = this.duel
+      if (!duel) return
+      duel.runner.setSpeed(otherSpeed(duel.runner.currentSpeed))
+      this.speed = duel.runner.currentSpeed
+      speedLabel.setText(`Скорость: ${this.speed}x`)
+    })
+
+    const feed = new EventFeed(names, 8)
+    const runner = new CombatRunner(state, {
+      tickMs: balance.combat.tickMs,
+      speed: this.speed,
+      onTick: () => this.refreshDuel(),
+      onFinish: () => this.finishDuel(),
+    })
+
+    this.duel = {
+      layer,
+      state,
+      names,
+      feed,
+      cards: { player: playerCard, enemy: enemyCard },
+      log,
+      runner,
+      highlights,
+      speedLabel,
+    }
+
+    this.refreshDuel()
+    runner.start()
+  }
+
+  private refreshDuel(): void {
+    const duel = this.duel
+    if (!duel) return
+
+    const update = duel.feed.drain(duel.state.events)
+    if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
+
+    duel.cards.player.refresh(this.duelVm(duel.state.player, duel.names.player))
+    duel.cards.enemy.refresh(this.duelVm(duel.state.enemy, duel.names.enemy))
+
+    for (const side of ['player', 'enemy'] as const) {
+      const active = !duel.state.winner && duel.state.turn === side
+      duel.highlights[side].setFillStyle(L.color.gold, active ? 0.1 : 0)
+      duel.highlights[side].setStrokeStyle(4, L.color.gold, active ? 1 : 0)
+    }
+  }
+
+  private finishDuel(): void {
+    const duel = this.duel
+    if (!duel) return
+
+    duel.runner.stop()
+    this.time.delayedCall(DUEL_RESULT_DELAY_MS, () => {
+      if (this.duel !== duel) return
+      duel.layer.destroy(true)
+      this.duel = null
+      this.relayIndex += 1
+      this.showNextDuel()
+    })
+  }
+
+  private finishRelay(): void {
+    const run = this.run
+    const prepared = this.relay
+    if (!run || !prepared || !isTournamentRun(run)) return
+
+    const resolution = commitTournamentRound(this.store, run, prepared.relay)
+    this.relay = null
+
+    // A finished tournament has its own screen with the pot result and the
+    // «В меню» / «Новый турнир» actions, so reload straight into it.
+    if (resolution.finished) {
+      this.scene.restart()
+      return
+    }
+
+    this.showRoundResult(resolution)
+  }
+
+  private showRoundResult(resolution: TournamentResolution): void {
+    const win = resolution.winner === 'player'
+    const title = resolution.wonAll
+      ? 'Турнир выигран'
+      : resolution.finished
+        ? win
+          ? 'Турнир остановлен'
+          : 'Турнир проигран'
+        : 'Раунд выигран'
+
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
+      .setInteractive()
+    this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, 900, 560, L.color.surface2)
+      .setStrokeStyle(3, win ? L.color.success : L.color.danger)
+
+    this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 190, title, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(win ? L.color.success : L.color.danger),
+      })
+      .setOrigin(0.5)
+
+    const details = [
+      `Раунд ${resolution.round}/${tournamentRounds()} · банк: ${resolution.pot}`,
+      resolution.wonAll
+        ? `Выплата банка: +${resolution.payout}`
+        : resolution.stopped === 'not-enough-gold'
+          ? 'Не хватило золота на следующую ставку — банк потерян'
+          : resolution.finished
+            ? `Банк потерян: ${resolution.pot}`
+            : 'Ставка следующего раунда ушла в банк',
+      `Золото: ${this.store.state.gold}`,
+    ]
+
+    details.forEach((line, index) => {
+      this.add
+        .text(VIEW.W / 2, VIEW.H / 2 - 116 + index * 44, line, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(index === 0 ? L.color.dim : L.color.ink),
+        })
+        .setOrigin(0.5)
+    })
+
+    this.button(VIEW.W / 2, VIEW.H / 2 + 170, 300, 64, 'Дальше', () => {
+      this.busy = false
+      this.scene.restart()
+    }, true)
+  }
+
+  private buildResults(run: ActiveTournamentRun): void {
+    const tournament = run.tournament
+    const wins = tournament.results.filter((result) => result.winner === 'player').length
+    const total = tournamentRounds()
+    const title = tournament.wonAll
+      ? 'Турнир выигран'
+      : tournament.stopped === 'not-enough-gold'
+        ? 'Турнир остановлен'
+        : 'Турнир проигран'
+
+    this.buildHeader('Турнир · итоги', `Пройдено раундов: ${wins}/${total}`)
+
+    this.add
+      .text(VIEW.W / 2, 220, title, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(tournament.wonAll ? L.color.gold : L.color.danger),
+      })
+      .setOrigin(0.5)
+
+    const subtitle = tournament.wonAll
+      ? 'Все три раунда пройдены — банк возвращён.'
+      : tournament.stopped === 'not-enough-gold'
+        ? 'Ставка следующего раунда не оплачена, банк потерян.'
+        : 'Поражение в раунде — внесённое в банк потеряно.'
+
+    this.add
+      .text(VIEW.W / 2, 280, subtitle, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+
+    const lines = [
+      `Банк: ${tournament.pot}`,
+      tournament.wonAll ? `Выплата: +${tournament.payout ?? 0}` : `Потеряно: ${tournament.pot}`,
+      `Золото: ${this.store.state.gold}`,
+      `Вошедших в банк ставок: ${tournament.results.length}`,
+    ]
+
+    lines.forEach((line, index) => {
+      this.add
+        .text(VIEW.W / 2, 380 + index * 52, line, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.h2,
+          color: colorToCss(index === 0 ? L.color.gold : L.color.ink),
+        })
+        .setOrigin(0.5)
+    })
+
+    const message = this.add
+      .text(VIEW.W / 2, 700, '', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.body,
+        color: colorToCss(L.color.warning),
+      })
+      .setOrigin(0.5)
+
+    this.button(VIEW.W / 2 - 190, 820, 300, 66, 'В меню', () => {
+      this.store.decide((state) => {
+        if (state.run?.kind === 'tournament' && state.run.tournament?.finished) {
+          state.run = null
+        }
+      })
+      this.scene.start(SCENES.menu)
+    }, true)
+
+    this.button(VIEW.W / 2 + 190, 820, 300, 66, 'Новый турнир', () => {
+      const result = startTournament(this.store)
+      if (!result.ok) {
+        message.setText(
+          `Нужно ${tournamentBet()} золота на ставку — сейчас ${this.store.state.gold}`,
+        )
+        return
+      }
+      this.scene.restart()
+    }, canStartTournament(this.store.state))
+
+    if (!canStartTournament(this.store.state)) {
+      message.setText(
+        `Нужно ${tournamentBet()} золота на ставку — сейчас ${this.store.state.gold}`,
+      )
+    }
+  }
+
+  private button(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    label: string,
+    action: () => void,
+    primary: boolean,
+  ): Phaser.GameObjects.Rectangle {
+    const rect = this.add
+      .rectangle(
+        x,
+        y,
+        width,
+        height,
+        primary ? L.color.accent : L.color.surface2,
+      )
+      .setStrokeStyle(2, primary ? L.color.gold : L.color.line)
+
+    if (primary) {
+      rect
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => action())
+    }
+
+    this.add
+      .text(x, y, label, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.h2,
+        color: colorToCss(primary ? L.color.ink : L.color.mute),
+      })
+      .setOrigin(0.5)
+
+    return rect
+  }
+
+  private rentedVm(card: ActiveTournamentRun['dungeon']['cards'][number]): CardVM {
+    return {
+      id: card.cardId,
+      name: this.cardName(card.cardId),
+      faction: card.faction,
+      cls: card.cls,
+      level: card.level ?? 1,
+      atk: card.atk,
+      hp: card.hp,
+      maxHp: card.maxHp,
+      xp: 0,
+      xpMax: 1,
+      artifact: null,
+      traitActive: false,
+    }
+  }
+
+  private duelVm(combatant: Combatant, name: string): CardVM {
+    return {
+      id: combatant.cardId,
+      name,
+      faction: combatant.faction,
+      cls: combatant.cls,
+      level: combatant.level ?? 1,
+      atk: combatant.atk,
+      hp: combatant.hp,
+      maxHp: combatant.maxHp,
+      xp: 0,
+      xpMax: 1,
+      artifact: null,
+      traitActive: false,
+    }
+  }
+
+  private cardName(instanceId: string): string {
+    const base = baseCardId(instanceId)
+    return this.cards.find((card) => card.id === base)?.name ?? base
+  }
+}

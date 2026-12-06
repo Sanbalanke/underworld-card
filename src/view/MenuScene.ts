@@ -10,12 +10,7 @@ import {
   needsOnboarding,
 } from './onboarding.ts'
 import { colorToCss } from './presentation.ts'
-import {
-  SCENES,
-  TOURNAMENT_STUB,
-  menuActions,
-  type MenuAction,
-} from './routing.ts'
+import { SCENES, menuActions, type MenuAction } from './routing.ts'
 
 const BUTTON_WIDTH = 560
 const BUTTON_HEIGHT = 64
@@ -28,7 +23,6 @@ const BUTTON_TOP = 300
  */
 export class MenuScene extends Phaser.Scene {
   private store!: MetaStore
-  private stubText!: Phaser.GameObjects.Text
 
   constructor() {
     super(SCENES.menu)
@@ -42,7 +36,6 @@ export class MenuScene extends Phaser.Scene {
     this.buildTitle()
     addSceneNav(this, SCENES.menu)
     this.buildButtons()
-    this.buildStub()
     this.buildWarning()
 
     if (needsOnboarding(this.store.state)) this.buildOnboarding()
@@ -143,29 +136,7 @@ export class MenuScene extends Phaser.Scene {
       return
     }
 
-    if (action.target !== null) {
-      this.scene.start(action.target)
-      return
-    }
-
-    this.stubText.setText(TOURNAMENT_STUB).setAlpha(1)
-  }
-
-  private buildStub(): void {
-    const actions = menuActions(this.store.state)
-    const y =
-      BUTTON_TOP +
-      actions.length * (BUTTON_HEIGHT + BUTTON_GAP) +
-      L.gap
-
-    this.stubText = this.add
-      .text(VIEW.W / 2, y, '', {
-        fontFamily: L.family.serif,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.warning),
-      })
-      .setOrigin(0.5)
-      .setAlpha(0)
+    if (action.target !== null) this.scene.start(action.target)
   }
 
   private buildOnboarding(): void {

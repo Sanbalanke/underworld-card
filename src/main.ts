@@ -5,6 +5,7 @@ import { DungeonScene } from './view/DungeonScene.ts'
 import { MenuScene } from './view/MenuScene.ts'
 import { ShopScene } from './view/ShopScene.ts'
 import { SquadScene } from './view/SquadScene.ts'
+import { TournamentScene } from './view/TournamentScene.ts'
 import { L, VIEW } from './view/layout.ts'
 import { colorToCss } from './view/presentation.ts'
 import { resolveScene } from './view/routing.ts'
@@ -16,6 +17,7 @@ const sceneMap = {
   squad: SquadScene,
   dungeon: DungeonScene,
   shop: ShopScene,
+  tournament: TournamentScene,
 } as const
 
 const startKey = resolveScene(window.location.search)
@@ -27,6 +29,7 @@ const allScenes = [
   SquadScene,
   DungeonScene,
   ShopScene,
+  TournamentScene,
 ]
 const startScene = sceneMap[startKey]
 const scenes = [startScene, ...allScenes.filter((scene) => scene !== startScene)]

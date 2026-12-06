@@ -2,6 +2,7 @@ import { ARTIFACT_IDS, type ArtifactId } from './artifacts.ts'
 import { balance } from './balance.ts'
 import type { Side } from './combat.ts'
 import type { DungeonState } from './dungeon.ts'
+import type { RunCard } from './runStats.ts'
 import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './types.ts'
 
 export const SAVE_KEY = 'underworld-card-save-v1'
@@ -38,6 +39,34 @@ export interface ShopState {
   offers: ShopOffer[]
 }
 
+export interface MetaTournamentRoundRecord {
+  round: number
+  size: number
+  winner: Side
+}
+
+export type TournamentStopReason = 'loss' | 'not-enough-gold'
+
+/**
+ * Tournament-only part of a run. The current rented player line is stored in
+ * `MetaRun.dungeon.cards`, a roster-shaped snapshot, so both rented lines are
+ * persisted in the run and survive a reload. The `dungeon` container is never
+ * played as a dungeon: `kind` decides which layer owns it.
+ */
+export interface MetaTournamentState {
+  pot: number
+  swaps: Record<'random' | 'faction', number>
+  /** Deterministic draw counter advanced by every reroll. */
+  roll: number
+  enemyLine: RunCard[]
+  results: MetaTournamentRoundRecord[]
+  finished: boolean
+  wonAll: boolean
+  stopped?: TournamentStopReason
+  /** Pot paid out on a 3/3 sweep; absent until the tournament is won. */
+  payout?: number
+}
+
 /**
  * Persisted snapshot of a run. The round is duplicated at the top level so a
  * loader can verify that the snapshot really is the resolved dungeon state.
@@ -49,6 +78,8 @@ export interface MetaRun {
   dungeon: DungeonState
   /** Which dungeon config produced this run; older saves may omit it. */
   dungeonId?: string
+  /** Present only for `kind: 'tournament'`. */
+  tournament?: MetaTournamentState
 }
 
 export interface MetaState {
@@ -536,6 +567,64 @@ function validateDungeonState(value: unknown, path: string): string | null {
   return null
 }
 
+function validateTournamentRoundRecord(
+  value: unknown,
+  path: string,
+): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isPositiveInteger(value.round)) return `${path}.round must be a positive integer`
+  if (!isPositiveInteger(value.size)) return `${path}.size must be a positive integer`
+  if (!isSide(value.winner)) return `${path}.winner must be a side`
+  return null
+}
+
+function validateTournamentState(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonNegativeInteger(value.pot)) return `${path}.pot must be a non-negative integer`
+  if (!isRecord(value.swaps)) return `${path}.swaps must be an object`
+  if (!isNonNegativeInteger(value.swaps.random)) {
+    return `${path}.swaps.random must be a non-negative integer`
+  }
+  if (!isNonNegativeInteger(value.swaps.faction)) {
+    return `${path}.swaps.faction must be a non-negative integer`
+  }
+  if (!isNonNegativeInteger(value.roll)) {
+    return `${path}.roll must be a non-negative integer`
+  }
+
+  if (!Array.isArray(value.enemyLine) || value.enemyLine.length === 0) {
+    return `${path}.enemyLine must be a non-empty array`
+  }
+  for (let index = 0; index < value.enemyLine.length; index += 1) {
+    const card = validateRunCard(value.enemyLine[index], `${path}.enemyLine[${index}]`)
+    if (card) return card
+  }
+
+  if (!Array.isArray(value.results)) return `${path}.results must be an array`
+  for (let index = 0; index < value.results.length; index += 1) {
+    const result = validateTournamentRoundRecord(
+      value.results[index],
+      `${path}.results[${index}]`,
+    )
+    if (result) return result
+  }
+
+  if (!isBoolean(value.finished)) return `${path}.finished must be a boolean`
+  if (!isBoolean(value.wonAll)) return `${path}.wonAll must be a boolean`
+  if (
+    value.stopped !== undefined &&
+    value.stopped !== 'loss' &&
+    value.stopped !== 'not-enough-gold'
+  ) {
+    return `${path}.stopped must be loss or not-enough-gold`
+  }
+  if (value.payout !== undefined && !isNonNegativeInteger(value.payout)) {
+    return `${path}.payout must be a non-negative integer`
+  }
+
+  return null
+}
+
 function validateRun(value: unknown): string | null {
   if (!isRecord(value)) return 'run must be an object'
   if (value.kind !== 'dungeon' && value.kind !== 'tournament') {
@@ -554,6 +643,14 @@ function validateRun(value: unknown): string | null {
   if (value.dungeon.seed !== value.seed) return 'run.seed does not match the dungeon seed'
   if (value.dungeon.round !== value.round) {
     return 'run.round does not match the dungeon round'
+  }
+
+  if (value.kind === 'tournament') {
+    if (value.round > balance.tournament.roundSizes.length) {
+      return 'run.round is outside the tournament rounds'
+    }
+    const tournament = validateTournamentState(value.tournament, 'run.tournament')
+    if (tournament) return tournament
   }
 
   return null
