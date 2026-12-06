@@ -29,6 +29,7 @@ export type SquadIssueCode =
   | 'unknown-card'
   | 'wrong-class'
   | 'not-boss'
+  | 'over-capacity'
 
 export interface SquadIssue {
   /** Slot index, or null when the whole shape is wrong. */
@@ -47,10 +48,16 @@ export class SquadValidationError extends Error {
   }
 }
 
+export function squadFilledCount(squad: readonly (string | null)[]): number {
+  return squad.reduce((count, cardId) => count + (cardId === null ? 0 : 1), 0)
+}
+
 /**
- * Structural validation: every slot must be filled with a known card whose
- * class matches the slot, and the last slot must be a boss. Duplicate card ids
- * are allowed: the same owned card may occupy two slots, and the run layer
+ * Structural validation for a partial squad: the array keeps its nine class
+ * slots, empty slots are allowed, and every filled slot must hold a known card
+ * of the matching class. The boss slot is optional; filling it still requires a
+ * boss card. Class capacity (2/2/2/2/1) cannot be exceeded, including through
+ * a hand-edited save. Duplicate card ids are allowed: the run layer
  * distinguishes them with `instanceId`.
  */
 export function squadIssues(
@@ -74,14 +81,7 @@ export function squadIssues(
     const expected = SQUAD_SLOT_CLASSES[slot]
     const cardId = squad[slot]
 
-    if (cardId === null) {
-      issues.push({
-        slot,
-        code: 'empty',
-        message: `slot ${slot} (${expected}) is empty`,
-      })
-      continue
-    }
+    if (cardId === null) continue
 
     const card = byId.get(cardId)
     if (!card) {
@@ -111,6 +111,51 @@ export function squadIssues(
     }
   }
 
+  const capacity = new Map<CombatClass, number>()
+  for (const cls of SQUAD_SLOT_CLASSES) {
+    capacity.set(cls, (capacity.get(cls) ?? 0) + 1)
+  }
+
+  const counts = new Map<CombatClass, number>()
+  for (const cardId of squad.slice(0, limit)) {
+    if (cardId === null) continue
+    const card = byId.get(cardId)
+    if (!card) continue
+    counts.set(card.cls, (counts.get(card.cls) ?? 0) + 1)
+  }
+
+  for (const [cls, count] of counts) {
+    const max = capacity.get(cls) ?? 0
+    if (count > max) {
+      issues.push({
+        slot: null,
+        code: 'over-capacity',
+        message: `too many ${cls} cards: ${count}/${max}`,
+      })
+    }
+  }
+
+  return issues
+}
+
+/** Validation of the complete 2/2/2/2/1 lineup, used for status and hints. */
+export function fullSquadIssues(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): SquadIssue[] {
+  const issues = squadIssues(squad, cards)
+  const limit = Math.min(squad.length, SQUAD_SIZE)
+
+  for (let slot = 0; slot < limit; slot += 1) {
+    if (squad[slot] === null) {
+      issues.push({
+        slot,
+        code: 'empty',
+        message: `slot ${slot} (${SQUAD_SLOT_CLASSES[slot]}) is empty`,
+      })
+    }
+  }
+
   return issues
 }
 
@@ -122,11 +167,30 @@ export function validateSquad(
   if (issues.length > 0) throw new SquadValidationError(issues)
 }
 
+export function validateFull(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): void {
+  const issues = fullSquadIssues(squad, cards)
+  if (issues.length > 0) throw new SquadValidationError(issues)
+}
+
 export function isSquadComplete(
   squad: readonly (string | null)[],
   cards: readonly Card[] = loadCards(),
 ): boolean {
-  return squadIssues(squad, cards).length === 0
+  return fullSquadIssues(squad, cards).length === 0
+}
+
+/** A dungeon run needs any structurally valid squad with at least one card. */
+export function canEnterDungeon(
+  squad: readonly (string | null)[],
+  cards: readonly Card[] = loadCards(),
+): boolean {
+  return (
+    squadFilledCount(squad) >= balance.squad.minToEnter &&
+    squadIssues(squad, cards).length === 0
+  )
 }
 
 /**
@@ -161,8 +225,9 @@ export function baseCardId(instance: string): string {
 }
 
 /**
- * Converts a valid meta squad into run cards. `createDungeon` requires unique
- * card ids, so duplicates are emitted as `cardId#slot`.
+ * Converts a valid meta squad into run cards. Empty slots (including the
+ * optional boss slot) are skipped. `createDungeon` requires unique card ids,
+ * so duplicates are emitted as `cardId#slot`.
  */
 export function squadRunCards(
   squad: readonly (string | null)[],
@@ -173,11 +238,10 @@ export function squadRunCards(
 
   const definitions = new Map(cards.map((card) => [card.id, card]))
   const ownedById = new Map(owned.map((item) => [item.cardId, item]))
+  const result: RunCard[] = []
 
-  return squad.map((cardId, slot) => {
-    if (cardId === null) {
-      throw new Error('validated squad must not contain empty slots')
-    }
+  squad.forEach((cardId, slot) => {
+    if (cardId === null) return
 
     const card = definitions.get(cardId)
     if (!card) throw new Error(`unknown card: ${cardId}`)
@@ -187,7 +251,7 @@ export function squadRunCards(
 
     const stats = card.levels[item.level - 1] ?? card.levels[0]
 
-    return {
+    result.push({
       cardId: instanceId(cardId, slot),
       faction: card.faction,
       cls: card.cls,
@@ -196,6 +260,8 @@ export function squadRunCards(
       hp: stats.hp,
       level: item.level,
       isBoss: card.isBoss,
-    }
+    })
   })
+
+  return result
 }

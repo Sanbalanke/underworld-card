@@ -6,7 +6,9 @@ import {
   SQUAD_SIZE,
   SQUAD_SLOT_CLASSES,
   bannerFactions,
-  squadIssues,
+  canEnterDungeon,
+  isSquadComplete,
+  squadFilledCount,
 } from '../engine/squad.ts'
 import { FACTIONS, type Card, type CombatClass, type Faction } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
@@ -85,7 +87,7 @@ export class SquadScene extends Phaser.Scene {
     this.add.text(
       L.margin,
       70,
-      '2 воина · 2 лучника · 2 мага · 2 всадника · 1 босс',
+      '2 воина · 2 лучника · 2 мага · 2 всадника · 1 босс · вход от 1 карты',
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -125,7 +127,7 @@ export class SquadScene extends Phaser.Scene {
     this.add.text(
       PANEL_X0,
       142,
-      active.length > 0 ? 'Баннеры боссов активны' : 'Босс в отряде активирует знамя',
+      active.length > 0 ? 'Баннеры боссов активны' : 'Без босса знамя пусто · трейты неактивны',
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -272,25 +274,18 @@ export class SquadScene extends Phaser.Scene {
   }
 
   private buildStatus(): void {
-    const issues = squadIssues(this.store.state.squad, this.cards)
-    const complete = issues.length === 0
-    const missingClasses = [
-      ...new Set(
-        issues.flatMap((issue) =>
-          issue.slot === null ? [] : [SQUAD_SLOT_CLASSES[issue.slot]],
-        ),
-      ),
-    ]
-    const text = complete
-      ? 'Отряд готов · знамёна активны'
-      : missingClasses.length > 0
-        ? `Заполните: ${missingClasses.map((cls) => CLASS_LABELS[cls]).join(', ')}`
-        : 'Отряд не готов'
+    const squad = this.store.state.squad
+    const filled = squadFilledCount(squad)
+    const canEnter = canEnterDungeon(squad, this.cards)
+    const full = isSquadComplete(squad, this.cards)
+    const text = full
+      ? `Заполнено ${filled}/${SQUAD_SIZE} · полный отряд 2/2/2/2/1`
+      : `Заполнено ${filled}/${SQUAD_SIZE} · для входа хватит 1 карты`
 
     this.add.text(PANEL_X0, 920, text, {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
-      color: colorToCss(complete ? L.color.success : L.color.warning),
+      color: colorToCss(canEnter ? L.color.success : L.color.warning),
       wordWrap: { width: PANEL_W, useAdvancedWrap: true },
     })
 
@@ -300,19 +295,19 @@ export class SquadScene extends Phaser.Scene {
         VIEW.H - 70,
         PANEL_W,
         56,
-        complete ? L.color.accent : L.color.surface2,
+        canEnter ? L.color.accent : L.color.surface2,
       )
-      .setStrokeStyle(2, complete ? L.color.gold : L.color.line)
+      .setStrokeStyle(2, canEnter ? L.color.gold : L.color.line)
 
     this.add
       .text(PANEL_MID, VIEW.H - 70, '→ В данж', {
         fontFamily: L.family.sans,
         fontSize: L.font.h2,
-        color: colorToCss(complete ? L.color.ink : L.color.mute),
+        color: colorToCss(canEnter ? L.color.ink : L.color.mute),
       })
       .setOrigin(0.5)
 
-    if (complete) {
+    if (canEnter) {
       button
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => this.scene.start(SCENES.dungeon))
@@ -397,7 +392,7 @@ export class SquadScene extends Phaser.Scene {
       .text(
         x + SLOT_W / 2,
         y + SLOT_H / 2 + 26,
-        selected ? 'Выберите карту' : 'Пусто',
+        selected ? 'Выберите карту' : cls === 'boss' ? 'Пусто (опционально)' : 'Пусто',
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,

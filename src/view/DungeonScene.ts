@@ -32,7 +32,7 @@ import { xpProgress } from '../engine/progression.ts'
 import {
   bannerFactions,
   baseCardId,
-  isSquadComplete,
+  canEnterDungeon,
   squadRunCards,
 } from '../engine/squad.ts'
 import type { Card } from '../engine/types.ts'
@@ -164,8 +164,8 @@ export class DungeonScene extends Phaser.Scene {
   private buildStart(): void {
     this.buildHeader('Подземелье', 'Три данжа · 9 раундов и босс в каждом')
 
-    if (!isSquadComplete(this.store.state.squad, this.cards)) {
-      this.add.text(L.margin, 140, 'Сначала соберите отряд 2/2/2/2/1.', {
+    if (!canEnterDungeon(this.store.state.squad, this.cards)) {
+      this.add.text(L.margin, 140, 'Сначала добавьте в отряд хотя бы одну карту.', {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
@@ -234,7 +234,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private begin(definition: DungeonDefinition): void {
-    if (!isSquadComplete(this.store.state.squad, this.cards)) return
+    if (!canEnterDungeon(this.store.state.squad, this.cards)) return
 
     const runCards = squadRunCards(
       this.store.state.squad,

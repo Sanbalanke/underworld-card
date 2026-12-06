@@ -131,7 +131,7 @@ export class CardView extends Phaser.GameObjects.Container {
       this.emblem(g, vm.cls, stat.glyph.x, rowY, 0.32, col)
       this.txt(stat.attack.x, rowY, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.attack.align))
       this.txt(stat.health.x, rowY, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.health.align))
-      this.speedPip(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), stat.speed.x, rowY, col)
+      this.speedStat(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), stat.speed.x, rowY)
       this.artifactIcon(g, vm.artifact, stat.artifact.x, rowY)
     }
 
@@ -199,35 +199,35 @@ export class CardView extends Phaser.GameObjects.Container {
     }
   }
 
-  private speedPip(
+  /**
+   * Speed sits in the same bottom row as attack and health: the number uses
+   * the shared 20px stat font and the shared vertical centre. The lightning
+   * mark is a small fixed glyph to the left, not a pill that changes the
+   * number's size or placement.
+   */
+  private speedStat(
     g: Phaser.GameObjects.Graphics,
     speed: number,
     cx: number,
     cy: number,
-    col: number,
   ) {
-    g.fillStyle(L.color.bg, 0.92)
-    g.fillRoundedRect(cx - 22, cy - 14, 44, 28, 8)
-    g.lineStyle(1.5, col, 0.85)
-    g.strokeRoundedRect(cx - 22, cy - 14, 44, 28, 8)
+    const gx = cx - 26
 
     g.fillStyle(L.color.xp, 1)
     g.fillPoints(
       [
-        new Phaser.Math.Vector2(cx - 14, cy - 10),
-        new Phaser.Math.Vector2(cx - 7, cy - 10),
-        new Phaser.Math.Vector2(cx - 11, cy),
-        new Phaser.Math.Vector2(cx - 5, cy),
-        new Phaser.Math.Vector2(cx - 15, cy + 11),
-        new Phaser.Math.Vector2(cx - 10, cy + 1),
-        new Phaser.Math.Vector2(cx - 16, cy + 1),
+        new Phaser.Math.Vector2(gx - 6, cy - 9),
+        new Phaser.Math.Vector2(gx, cy - 9),
+        new Phaser.Math.Vector2(gx - 4, cy),
+        new Phaser.Math.Vector2(gx + 2, cy),
+        new Phaser.Math.Vector2(gx - 7, cy + 10),
+        new Phaser.Math.Vector2(gx - 2, cy + 1),
+        new Phaser.Math.Vector2(gx - 8, cy + 1),
       ],
       true,
     )
 
-    // Keep the speed number right-aligned inside the fixed pip so two-digit
-    // values cannot push the pip or its neighbours around.
-    this.txt(cx + 18, cy, String(speed), L.font.small, L.color.ink, L.family.sans, 1)
+    this.txt(cx, cy, String(speed), L.font.cardNum, L.color.ink, L.family.sans, 0.5)
   }
 
   private artifactIcon(g: Phaser.GameObjects.Graphics, a: string | null, cx: number, cy: number) {

@@ -9,6 +9,8 @@ import {
   SQUAD_SLOT_CLASSES,
   SquadValidationError,
   bannerFactions,
+  canEnterDungeon,
+  fullSquadIssues,
   instanceId,
   isSquadComplete,
   squadIssues,
@@ -65,9 +67,10 @@ describe('squad layout', () => {
     expect(SQUAD_SIZE).toBe(balance.squad.slots.length)
   })
 
-  it('accepts the starter squad as complete', () => {
+  it('accepts the starter squad for entry even without a boss', () => {
     const squad = starterSquad()
-    expect(isSquadComplete(squad)).toBe(true)
+    expect(canEnterDungeon(squad)).toBe(true)
+    expect(isSquadComplete(squad)).toBe(false)
     expect(() => validateSquad(squad)).not.toThrow()
   })
 
@@ -80,12 +83,14 @@ describe('squad layout', () => {
     expect(() => validateSquad(squad)).toThrow(SquadValidationError)
   })
 
-  it('rejects an empty slot', () => {
+  it('reports an empty slot only for the full 2/2/2/2/1 lineup', () => {
     const squad = starterSquad()
     squad[0] = null
 
     expect(isSquadComplete(squad)).toBe(false)
-    expect(squadIssues(squad)[0]).toMatchObject({ slot: 0, code: 'empty' })
+    expect(squadIssues(squad)).toEqual([])
+    expect(canEnterDungeon(squad)).toBe(true)
+    expect(fullSquadIssues(squad)[0]).toMatchObject({ slot: 0, code: 'empty' })
   })
 
   it('rejects a card whose class does not match the slot', () => {
@@ -103,8 +108,9 @@ describe('squad layout', () => {
     expect(squadIssues(squad)[0]).toMatchObject({ slot: 0, code: 'unknown-card' })
   })
 
-  it('requires the last slot to be a real boss card', () => {
+  it('requires the last slot to be a real boss card when it is filled', () => {
     const squad = starterSquad()
+    squad[SQUAD_SIZE - 1] = 'darkness-vladyka'
     const cards = loadCards().map((card) =>
       card.id === squad[SQUAD_SIZE - 1] ? { ...card, isBoss: false } : card,
     )
@@ -121,7 +127,7 @@ describe('squad instances', () => {
     const warriorId = state.squad[1]!
     state.squad[0] = warriorId
 
-    expect(isSquadComplete(state.squad)).toBe(true)
+    expect(canEnterDungeon(state.squad)).toBe(true)
 
     const runCards = squadRunCards(state.squad, state.owned)
     expect(runCards[0].cardId).toBe(instanceId(warriorId, 0))

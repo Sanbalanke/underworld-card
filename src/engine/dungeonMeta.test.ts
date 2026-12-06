@@ -178,7 +178,9 @@ describe('dungeon run start', () => {
     expect(run.seed).toBe(firstDungeon.seed)
     expect(run.round).toBe(1)
     expect(run.dungeon.round).toBe(1)
-    expect(run.dungeon.cards).toHaveLength(state.squad.length)
+    expect(run.dungeon.cards).toHaveLength(
+      state.squad.filter((cardId) => cardId !== null).length,
+    )
     expect(run.dungeon.playerTraits).toEqual(bannerFactions(state.squad))
   })
 
@@ -415,6 +417,9 @@ describe('dungeon meta persistence', () => {
 
   it('keeps the player boss locked until round 10', () => {
     const game = createNewGame()
+    const bossId = 'darkness-vladyka'
+    game.owned.push({ cardId: bossId, level: 1, xp: 0 })
+    game.squad[game.squad.length - 1] = bossId
     const run = startRun(squadRunCards(game.squad, game.owned), firstDungeon.id)
     const boss = run.dungeon.cards.find((card) => card.isBoss)!
 

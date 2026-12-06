@@ -146,14 +146,14 @@ describe('unlockBosses', () => {
     expect(game.owned.filter((card) => card.cardId === 'darkness-vladyka')).toHaveLength(1)
   })
 
-  it('marks a starter-owned boss unlocked without duplicating it', () => {
+  it('unlocks the light boss with two level-2 cards', () => {
     const game = createNewGame()
     owned(game, 'light-strazh').level = 2
     owned(game, 'light-luchnik').level = 2
 
     const added = unlockBosses(game)
 
-    expect(added).toEqual([])
+    expect(added).toEqual(['light-arkhangel'])
     expect(game.unlockedBosses).toContain('light-arkhangel')
     expect(game.owned.filter((card) => card.cardId === 'light-arkhangel')).toHaveLength(1)
   })

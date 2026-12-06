@@ -116,11 +116,13 @@ export interface EconomyConfig {
 
 export interface SquadConfig {
   slots: string[]
+  bossOptional: boolean
+  minToEnter: number
 }
 
 export interface StarterConfig {
   roster: string[]
-  squad: string[]
+  squad: (string | null)[]
 }
 
 export interface TournamentConfig {

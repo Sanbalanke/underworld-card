@@ -66,7 +66,9 @@
       "rider",
       "rider",
       "boss"
-    ]
+    ],
+    "bossOptional": true,
+    "minToEnter": 1
   },
   "starter": {
     "roster": [
@@ -77,8 +79,7 @@
       "darkness-kultist",
       "demon-bes",
       "horde-nalyotchik",
-      "demon-gonchaya",
-      "light-arkhangel"
+      "demon-gonchaya"
     ],
     "squad": [
       "light-strazh",
@@ -89,7 +90,7 @@
       "demon-bes",
       "horde-nalyotchik",
       "demon-gonchaya",
-      "light-arkhangel"
+      null
     ]
   },
   "tournament": {

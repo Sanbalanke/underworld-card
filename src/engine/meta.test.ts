@@ -119,17 +119,17 @@ describe('meta save/load', () => {
       'demon:mage',
       'horde:rider',
       'demon:rider',
-      'light:boss',
     ]
 
     expect(state.gold).toBe(balance.economy.startGold)
     expect(state.stones).toBe(0)
-    expect(balance.starter.roster).toHaveLength(9)
+    expect(balance.starter.roster).toHaveLength(8)
     expect(balance.starter.squad).toHaveLength(9)
-    expect(state.owned).toHaveLength(9)
+    expect(state.owned).toHaveLength(8)
     expect(state.squad).toHaveLength(9)
 
     for (const cardId of [...balance.starter.roster, ...balance.starter.squad]) {
+      if (cardId === null) continue
       expect(byId.has(cardId), cardId).toBe(true)
     }
 
@@ -143,7 +143,7 @@ describe('meta save/load', () => {
       }),
     ).toEqual(expectedPairs)
 
-    expect(state.squad.map((cardId) => byId.get(cardId!)?.cls)).toEqual([
+    expect(state.squad.map((cardId) => (cardId === null ? null : byId.get(cardId)!.cls))).toEqual([
       'warrior',
       'warrior',
       'archer',
@@ -152,13 +152,12 @@ describe('meta save/load', () => {
       'mage',
       'rider',
       'rider',
-      'boss',
+      null,
     ])
 
-    const bossCard = byId.get(state.squad[8]!)!
-    expect(bossCard.isBoss).toBe(true)
-    expect(bossCard.faction).toBe('light')
-    expect(state.owned.filter((item) => byId.get(item.cardId)?.isBoss)).toHaveLength(1)
+    expect(state.squad[8]).toBeNull()
+    expect(state.owned.filter((item) => byId.get(item.cardId)?.isBoss)).toHaveLength(0)
+    expect(state.unlockedBosses).toEqual([])
   })
 
   it('autosaves after every player decision', () => {

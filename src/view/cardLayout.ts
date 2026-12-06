@@ -51,7 +51,7 @@ export const CARD_STAT_COLUMNS: Record<CardStatColumnKey, CardStatColumn> = {
   glyph: { key: 'glyph', x: 40, align: 'center' },
   attack: { key: 'attack', x: 112, align: 'right' },
   health: { key: 'health', x: 172, align: 'right' },
-  speed: { key: 'speed', x: 208, align: 'center' },
+  speed: { key: 'speed', x: 216, align: 'center' },
   artifact: { key: 'artifact', x: 264, align: 'center' },
 }
 
