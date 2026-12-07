@@ -60,6 +60,7 @@ function winningRound(round: number): DungeonRoundResult {
       damageDealt: 0,
       effectiveDamage: 0,
       damageTaken: 0,
+      hits: 0,
       died: false,
     },
     combat: {} as DungeonRoundResult['combat'],

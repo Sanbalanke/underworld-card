@@ -479,6 +479,10 @@ function validateRunCardStats(value: unknown, path: string): string | null {
   if (!isNonNegativeNumber(value.damageTaken)) {
     return `${path}.damageTaken must be a non-negative number`
   }
+  // Optional so runs saved before XP-01 stay loadable; missing hits count as 0.
+  if (value.hits !== undefined && !isNonNegativeInteger(value.hits)) {
+    return `${path}.hits must be a non-negative integer`
+  }
   if (!isBoolean(value.died)) return `${path}.died must be a boolean`
   return null
 }

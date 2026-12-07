@@ -26,12 +26,15 @@
     "tournamentAllTraitsOff": true
   },
   "xp": {
-    "ratePerDamage": 0.1,
+    "ratePerDamage": 0,
+    "perHit": 1,
+    "evacuateBonus": 5,
+    "bossClearBonus": 10,
     "thresholds": [40, 90],
     "floorAtCurrentLevel": true,
     "bossSurvivorsBonus": 10,
-    "clearDeathPenalty": -4,
-    "failPenalty": -7
+    "clearDeathPenalty": 0,
+    "failPenalty": 0
   },
   "progression": {
     "bossUnlockMinLevel": 2,

@@ -1,8 +1,17 @@
 import { balance } from './balance.ts'
 
-export type XpLedger = Record<string, number>
+/**
+ * Prototype XP (XP-01): one point per landed hit. Hits are counted from the
+ * `hit` combat events by `runStats.ts`; this helper only applies the rate.
+ */
+export function xpFromHits(hits: number): number {
+  return hits * balance.xp.perHit
+}
 
-/** XP earned from one fight: floor(effective damage × rate). */
+/**
+ * 🔒 FULL: XP earned from effective damage. In the prototype the rate is 0,
+ * so damage never grants XP; the full model will opt back in through balance.
+ */
 export function xpFromDamage(effectiveDamage: number): number {
   return Math.floor(effectiveDamage * balance.xp.ratePerDamage)
 }
@@ -39,15 +48,4 @@ export function applyXpDelta(currentXp: number, delta: number): number {
   const next = currentXp + delta
   const floor = levelFloor(levelFromXp(currentXp))
   return Math.max(next, floor)
-}
-
-/** Adds fight XP for a card to the run ledger and returns the gained amount. */
-export function grantCombatXp(
-  ledger: XpLedger,
-  cardId: string,
-  effectiveDamage: number,
-): number {
-  const gained = xpFromDamage(effectiveDamage)
-  ledger[cardId] = applyXpDelta(ledger[cardId] ?? 0, gained)
-  return gained
 }

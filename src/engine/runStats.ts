@@ -10,6 +10,8 @@ export interface RunCardStats {
   damageDealt: number
   effectiveDamage: number
   damageTaken: number
+  /** Landed `hit` events by this instance; the prototype XP-01 source. */
+  hits: number
   died: boolean
 }
 
@@ -20,6 +22,7 @@ export function createCardStats(cardId: string): RunCardStats {
     damageDealt: 0,
     effectiveDamage: 0,
     damageTaken: 0,
+    hits: 0,
     died: false,
   }
 }
@@ -57,6 +60,10 @@ export function applyCombatToStats(
   stats.damageDealt += own.dealt
   stats.effectiveDamage += own.effective
   stats.damageTaken += own.taken
+  stats.hits =
+    (stats.hits ?? 0) +
+    combat.events.filter((event) => event.type === 'hit' && event.src === side)
+      .length
   if (died) stats.died = true
 }
 
@@ -65,5 +72,6 @@ export function mergeStats(target: RunCardStats, source: RunCardStats): void {
   target.damageDealt += source.damageDealt
   target.effectiveDamage += source.effectiveDamage
   target.damageTaken += source.damageTaken
+  target.hits = (target.hits ?? 0) + (source.hits ?? 0)
   if (source.died) target.died = true
 }

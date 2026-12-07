@@ -72,15 +72,18 @@ describe('balance config', () => {
     }
   })
 
-  it('has ascending xp thresholds and configured modifiers', () => {
+  it('has ascending xp thresholds and the prototype hit-xp modifiers', () => {
     const thresholds = balance.xp.thresholds
     expect(thresholds.length).toBeGreaterThan(0)
     for (let index = 1; index < thresholds.length; index++) {
       expect(thresholds[index]).toBeGreaterThan(thresholds[index - 1])
     }
-    expect(balance.xp.ratePerDamage).toBeGreaterThan(0)
-    expect(balance.xp.clearDeathPenalty).toBeLessThan(0)
-    expect(balance.xp.failPenalty).toBeLessThan(0)
+    expect(balance.xp.perHit).toBeGreaterThan(0)
+    expect(balance.xp.evacuateBonus).toBeGreaterThan(0)
+    expect(balance.xp.bossClearBonus).toBeGreaterThan(0)
+    expect(balance.xp.ratePerDamage).toBe(0)
+    expect(balance.xp.clearDeathPenalty).toBe(0)
+    expect(balance.xp.failPenalty).toBe(0)
   })
 
   it('declares known tournament and dungeon modes', () => {

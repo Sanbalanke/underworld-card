@@ -11,7 +11,7 @@ import {
   xpProgress,
 } from './progression.ts'
 import type { RunCardStats } from './runStats.ts'
-import { levelFromXp, xpFromDamage } from './xp.ts'
+import { xpFromHits } from './xp.ts'
 
 const [level2At, level3At] = balance.xp.thresholds
 
@@ -21,13 +21,14 @@ function owned(game: MetaState, cardId: string): OwnedCard {
   return card
 }
 
-function stats(cardId: string, died: boolean): RunCardStats {
+function stats(cardId: string, died: boolean, hits = 0): RunCardStats {
   return {
     cardId,
     fights: 1,
     damageDealt: 0,
     effectiveDamage: 0,
     damageTaken: 0,
+    hits,
     died,
   }
 }
@@ -160,7 +161,7 @@ describe('unlockBosses', () => {
 })
 
 describe('applyRunXp', () => {
-  it('rewards survivors and penalizes deaths when the boss is cleared', () => {
+  it('gives the boss bonus to every squad card, including deaths', () => {
     const game = createNewGame()
     const survivor = owned(game, 'light-strazh')
     const dead = owned(game, 'darkness-mechnik')
@@ -176,25 +177,29 @@ describe('applyRunXp', () => {
       'cleared',
     )
 
-    expect(survivor.xp).toBe(50 + balance.xp.bossSurvivorsBonus)
-    expect(dead.xp).toBe(50 + balance.xp.clearDeathPenalty)
+    expect(survivor.xp).toBe(50 + balance.xp.bossClearBonus)
+    expect(dead.xp).toBe(50 + balance.xp.bossClearBonus)
     expect(deltas).toEqual([
       {
         cardId: survivor.cardId,
-        delta: balance.xp.bossSurvivorsBonus,
+        delta: balance.xp.bossClearBonus,
+        hitXp: 0,
+        outcomeBonus: balance.xp.bossClearBonus,
         xpBefore: 50,
-        xpAfter: 50 + balance.xp.bossSurvivorsBonus,
+        xpAfter: 50 + balance.xp.bossClearBonus,
       },
       {
         cardId: dead.cardId,
-        delta: balance.xp.clearDeathPenalty,
+        delta: balance.xp.bossClearBonus,
+        hitXp: 0,
+        outcomeBonus: balance.xp.bossClearBonus,
         xpBefore: 50,
-        xpAfter: 50 + balance.xp.clearDeathPenalty,
+        xpAfter: 50 + balance.xp.bossClearBonus,
       },
     ])
   })
 
-  it('penalizes only deaths on evacuation', () => {
+  it('gives the evacuation bonus to every squad card', () => {
     const game = createNewGame()
     const survivor = owned(game, 'light-strazh')
     const dead = owned(game, 'darkness-mechnik')
@@ -210,11 +215,11 @@ describe('applyRunXp', () => {
       'evacuated',
     )
 
-    expect(survivor.xp).toBe(50)
-    expect(dead.xp).toBe(50 + balance.xp.clearDeathPenalty)
+    expect(survivor.xp).toBe(50 + balance.xp.evacuateBonus)
+    expect(dead.xp).toBe(50 + balance.xp.evacuateBonus)
   })
 
-  it('adds fight XP from effective damage on top of outcome deltas', () => {
+  it('adds per-hit xp on top of the outcome bonus', () => {
     const game = createNewGame()
     const survivor = owned(game, 'light-strazh')
     const dead = owned(game, 'darkness-mechnik')
@@ -224,32 +229,26 @@ describe('applyRunXp', () => {
     const deltas = applyRunXp(
       game.owned,
       {
-        [survivor.cardId]: {
-          ...stats(survivor.cardId, false),
-          effectiveDamage: 170,
-        },
-        [dead.cardId]: {
-          ...stats(dead.cardId, true),
-          effectiveDamage: 45,
-        },
+        [survivor.cardId]: stats(survivor.cardId, false, 3),
+        [dead.cardId]: stats(dead.cardId, true, 1),
       },
       'cleared',
     )
 
-    const survivorFightXp = xpFromDamage(170)
-    const deadFightXp = xpFromDamage(45)
+    const survivorHitsXp = xpFromHits(3)
+    const deadHitsXp = xpFromHits(1)
 
     expect(survivor.xp).toBe(
-      50 + survivorFightXp + balance.xp.bossSurvivorsBonus,
+      50 + survivorHitsXp + balance.xp.bossClearBonus,
     )
-    expect(dead.xp).toBe(50 + deadFightXp + balance.xp.clearDeathPenalty)
+    expect(dead.xp).toBe(50 + deadHitsXp + balance.xp.bossClearBonus)
     expect(deltas.map((delta) => delta.delta)).toEqual([
-      survivorFightXp + balance.xp.bossSurvivorsBonus,
-      deadFightXp + balance.xp.clearDeathPenalty,
+      survivorHitsXp + balance.xp.bossClearBonus,
+      deadHitsXp + balance.xp.bossClearBonus,
     ])
   })
 
-  it('penalizes every run card on failure', () => {
+  it('awards only per-hit xp on failure, with no penalty', () => {
     const game = createNewGame()
     const first = owned(game, 'light-strazh')
     const second = owned(game, 'darkness-mechnik')
@@ -259,30 +258,14 @@ describe('applyRunXp', () => {
     applyRunXp(
       game.owned,
       {
-        [first.cardId]: stats(first.cardId, false),
-        [second.cardId]: stats(second.cardId, true),
+        [first.cardId]: stats(first.cardId, false, 4),
+        [second.cardId]: stats(second.cardId, true, 2),
       },
       'failed',
     )
 
-    expect(first.xp).toBe(50 + balance.xp.failPenalty)
-    expect(second.xp).toBe(50 + balance.xp.failPenalty)
-  })
-
-  it('keeps the current level floor when penalties would de-level a card', () => {
-    const game = createNewGame()
-    const card = owned(game, 'light-strazh')
-    card.level = 2
-    card.xp = level2At + 2
-
-    applyRunXp(
-      game.owned,
-      { [card.cardId]: stats(card.cardId, true) },
-      'cleared',
-    )
-
-    expect(card.xp).toBe(level2At)
-    expect(levelFromXp(card.xp)).toBe(2)
+    expect(first.xp).toBe(50 + xpFromHits(4))
+    expect(second.xp).toBe(50 + xpFromHits(2))
   })
 })
 

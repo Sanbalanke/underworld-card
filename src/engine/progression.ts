@@ -3,48 +3,54 @@ import { loadCards } from './cards.ts'
 import type { MetaState, OwnedCard } from './meta.ts'
 import type { RunCardStats } from './runStats.ts'
 import { FACTIONS, type Card, type CardLevel, type Faction } from './types.ts'
-import { applyXpDelta, levelFloor, xpFromDamage } from './xp.ts'
+import { applyXpDelta, levelFloor, xpFromHits } from './xp.ts'
 
 export type RunOutcome = 'cleared' | 'evacuated' | 'failed'
 
 export interface RunXpDelta {
   cardId: string
+  /** Total applied XP: `hitXp + outcomeBonus`. */
   delta: number
+  /** Prototype XP-01: per-hit part of the reward. */
+  hitXp: number
+  /** Prototype XP-01: flat end-of-run bonus for every squad card. */
+  outcomeBonus: number
   xpBefore: number
   xpAfter: number
 }
 
 /**
- * End-of-run XP: fight XP from effective damage (`xp.ts`) plus the outcome
- * modifiers from balance.xp. The total is applied once through `applyXpDelta`,
- * so penalties never drop a card below the floor of its current level.
+ * End-of-run XP (XP-01): one point per landed hit plus a flat outcome bonus
+ * for every card in the squad, dead or alive, boss slot included. There are no
+ * losses in the prototype, so the total is never negative. It is applied once
+ * through `applyXpDelta`, which also keeps the current level floor.
  */
 export function applyRunXp(
   owned: OwnedCard[],
   runStats: Record<string, RunCardStats>,
   outcome: RunOutcome,
 ): RunXpDelta[] {
+  const outcomeBonus =
+    outcome === 'cleared'
+      ? balance.xp.bossClearBonus
+      : outcome === 'evacuated'
+        ? balance.xp.evacuateBonus
+        : 0
   const deltas: RunXpDelta[] = []
 
   for (const stats of Object.values(runStats)) {
     const card = owned.find((item) => item.cardId === stats.cardId)
     if (!card) continue
 
-    let delta = xpFromDamage(stats.effectiveDamage)
-
-    if (outcome === 'failed') {
-      delta += balance.xp.failPenalty
-    } else if (stats.died) {
-      delta += balance.xp.clearDeathPenalty
-    } else if (outcome === 'cleared') {
-      delta += balance.xp.bossSurvivorsBonus
-    }
-
+    const hitXp = xpFromHits(stats.hits ?? 0)
+    const delta = hitXp + outcomeBonus
     const before = card.xp
     card.xp = applyXpDelta(before, delta)
     deltas.push({
       cardId: card.cardId,
       delta: card.xp - before,
+      hitXp,
+      outcomeBonus,
       xpBefore: before,
       xpAfter: card.xp,
     })

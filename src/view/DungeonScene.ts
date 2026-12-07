@@ -30,6 +30,7 @@ import {
 } from '../engine/dungeonMeta.ts'
 import { MetaStore, type MetaRun } from '../engine/meta.ts'
 import { xpProgress } from '../engine/progression.ts'
+import { xpFromHits } from '../engine/xp.ts'
 import {
   bannerFactions,
   baseCardId,
@@ -815,11 +816,16 @@ export class DungeonScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 146, `Тиков: ${summary.ticks}`, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(L.color.dim),
-      })
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 146,
+        `Тиков: ${summary.ticks} · удары: ${result.stats.hits} (+${xpFromHits(result.stats.hits)} XP)`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.dim),
+        },
+      )
       .setOrigin(0.5)
 
     summary.rows.forEach((row, index) => {
@@ -1019,7 +1025,7 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 96 + index * 32,
-          `${this.cardName(delta.cardId)}: ${sign}${delta.delta} XP`,
+          `${this.cardName(delta.cardId)}: +${delta.hitXp} за удары · +${delta.outcomeBonus} бонус = ${sign}${delta.delta} XP`,
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,

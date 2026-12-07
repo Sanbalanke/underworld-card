@@ -64,13 +64,14 @@ function runCard(overrides: Partial<RunCard> = {}): RunCard {
   }
 }
 
-function stats(cardId: string, died: boolean): RunCardStats {
+function stats(cardId: string, died: boolean, hits = 0): RunCardStats {
   return {
     cardId,
     fights: 1,
     damageDealt: 0,
     effectiveDamage: 0,
     damageTaken: 0,
+    hits,
     died,
   }
 }
@@ -197,7 +198,7 @@ describe('dungeon run start', () => {
 })
 
 describe('dungeon rewards and outcomes', () => {
-  it('clears the boss: survivors gain 10, deaths lose 4, stones include the boss bonus', () => {
+  it('clears the boss: every squad card gains 10, stones include the boss bonus', () => {
     const state = createNewGame()
     const hero = state.owned.find((card) => card.cardId === 'light-strazh')!
     const victim = state.owned.find((card) => card.cardId === 'darkness-mechnik')!
@@ -214,8 +215,8 @@ describe('dungeon rewards and outcomes', () => {
     expect(resolution.stones).toBe(
       balance.economy.dungeonStoneAtRound9 + balance.economy.bossStoneBonus,
     )
-    expect(hero.xp).toBe(50 + balance.xp.bossSurvivorsBonus)
-    expect(victim.xp).toBe(50 + balance.xp.clearDeathPenalty)
+    expect(hero.xp).toBe(50 + balance.xp.bossClearBonus)
+    expect(victim.xp).toBe(50 + balance.xp.bossClearBonus)
     expect(state.gold).toBe(balance.economy.startGold + gold)
     expect(state.stones).toBe(resolution.stones)
     expect(state.run).toBeNull()
@@ -233,7 +234,7 @@ describe('dungeon rewards and outcomes', () => {
     expect(state.stones).toBe(balance.economy.bossStoneBonus)
   })
 
-  it('evacuates after round 9: keeps gold and the round-9 stone, no survivor bonus', () => {
+  it('evacuates after round 9: keeps gold and the round-9 stone, every card gains 5', () => {
     const state = createNewGame()
     const hero = state.owned.find((card) => card.cardId === 'light-strazh')!
     const victim = state.owned.find((card) => card.cardId === 'darkness-mechnik')!
@@ -249,13 +250,13 @@ describe('dungeon rewards and outcomes', () => {
     expect(resolution.gold).toBe(gold)
     expect(resolution.gold).toBeGreaterThan(0)
     expect(resolution.stones).toBe(balance.economy.dungeonStoneAtRound9)
-    expect(hero.xp).toBe(50)
-    expect(victim.xp).toBe(50 + balance.xp.clearDeathPenalty)
+    expect(hero.xp).toBe(50 + balance.xp.evacuateBonus)
+    expect(victim.xp).toBe(50 + balance.xp.evacuateBonus)
     expect(state.gold).toBe(balance.economy.startGold + gold)
     expect(state.stones).toBe(balance.economy.dungeonStoneAtRound9)
   })
 
-  it('fails the run: no gold, no stones, and every card loses 7 XP', () => {
+  it('fails the run: no gold, no stones, and no outcome bonus', () => {
     const state = createNewGame()
     state.stones = 5
     const hero = state.owned.find((card) => card.cardId === 'light-strazh')!
@@ -269,13 +270,13 @@ describe('dungeon rewards and outcomes', () => {
     expect(resolution.outcome).toBe('failed')
     expect(resolution.gold).toBe(0)
     expect(resolution.stones).toBe(0)
-    expect(hero.xp).toBe(50 + balance.xp.failPenalty)
-    expect(victim.xp).toBe(50 + balance.xp.failPenalty)
+    expect(hero.xp).toBe(50)
+    expect(victim.xp).toBe(50)
     expect(state.gold).toBe(balance.economy.startGold)
     expect(state.stones).toBe(5)
   })
 
-  it('applies the failure penalty to every card in the squad, even those that did not fight', () => {
+  it('keeps every squad card at its xp on failure, even those that did not fight', () => {
     const state = createNewGame()
     for (const card of state.owned) card.xp = 50
     const before = new Map(state.owned.map((card) => [card.cardId, card.xp]))
@@ -288,8 +289,10 @@ describe('dungeon rewards and outcomes', () => {
 
     expect(resolution.xp).toHaveLength(run.dungeon.cards.length)
     for (const delta of resolution.xp) {
-      expect(delta.delta).toBe(balance.xp.failPenalty)
-      expect(delta.xpAfter).toBe((before.get(delta.cardId) ?? 0) + balance.xp.failPenalty)
+      expect(delta.delta).toBe(0)
+      expect(delta.hitXp).toBe(0)
+      expect(delta.outcomeBonus).toBe(0)
+      expect(delta.xpAfter).toBe(before.get(delta.cardId) ?? 0)
     }
   })
 

@@ -68,9 +68,16 @@ export interface TraitActivationConfig {
 }
 
 export interface XpConfig {
+  /** 🔒 FULL: damage-based XP is off while this is 0 (prototype XP-01). */
   ratePerDamage: number
+  /** Prototype XP-01: XP granted for every landed hit. */
+  perHit: number
+  /** Prototype XP-01: end-of-run bonus for every squad card. */
+  evacuateBonus: number
+  bossClearBonus: number
   thresholds: number[]
   floorAtCurrentLevel: boolean
+  /** 🔒 FULL: kept for the full damage-XP model; unused by the prototype. */
   bossSurvivorsBonus: number
   clearDeathPenalty: number
   failPenalty: number
