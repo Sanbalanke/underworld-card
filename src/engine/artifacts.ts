@@ -38,7 +38,11 @@ export function applyPreCombat<T extends Combatant>(
   }
 
   if (hasArtifact(loadout, 'sharpening')) {
-    prepared.atk += balance.artifacts.sharpening.atk
+    const bonus = balance.artifacts.sharpening.atk
+    prepared.atk += bonus
+    if (prepared.dmg) {
+      prepared.dmg = [prepared.dmg[0] + bonus, prepared.dmg[1] + bonus]
+    }
   }
 
   return prepared

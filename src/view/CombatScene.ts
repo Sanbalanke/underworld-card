@@ -172,6 +172,8 @@ export class CombatScene extends Phaser.Scene {
       atk: combatant.atk,
       hp: combatant.hp,
       maxHp: combatant.maxHp,
+      dmg: combatant.dmg,
+      speed: combatant.speed,
       xp: 0,
       xpMax: 1,
       artifact: this.state.artifacts[side][0] ?? null,

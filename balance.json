@@ -4,6 +4,7 @@
     "order": "playerFirst",
     "defaultSeed": 42,
     "speedOptions": [1, 2],
+    "damageMode": "random",
     "classSpeed": { "warrior": 3, "archer": 6, "mage": 4, "rider": 8, "boss": 5 }
   },
   "matrix": {

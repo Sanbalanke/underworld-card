@@ -421,6 +421,8 @@ export class SquadScene extends Phaser.Scene {
       atk: stats.atk,
       hp: stats.hp,
       maxHp: stats.hp,
+      dmg: stats.dmg,
+      speed: stats.speed,
       xp: progress?.atMaxLevel
         ? 1
         : Math.max((progress?.xp ?? 0) - (progress?.currentFloor ?? 0), 0),

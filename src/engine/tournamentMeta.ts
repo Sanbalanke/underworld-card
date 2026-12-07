@@ -111,6 +111,8 @@ function rented(card: Card, level: number, slot: number, tag: string): RunCard {
     atk: stats.atk,
     maxHp: stats.hp,
     hp: stats.hp,
+    dmg: stats.dmg,
+    speed: stats.speed,
     level: capped,
     isBoss: false,
   }

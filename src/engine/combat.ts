@@ -14,12 +14,19 @@ export interface Combatant {
   atk: number
   maxHp: number
   hp: number
+  /** Inclusive random damage range; fixed mode and missing ranges use `atk`. */
+  dmg?: [number, number]
   /** Card level, used for initiative. Missing levels are treated as level 1. */
   level?: number
+  /** Explicit initiative speed from factionBalance; falls back to class speed. */
+  speed?: number
 }
 
-/** Effective initiative speed: class base + one point per level above the first. */
-export function combatSpeed(combatant: Pick<Combatant, 'cls' | 'level'>): number {
+/** Effective initiative speed: explicit card speed, else class base + level growth. */
+export function combatSpeed(
+  combatant: Pick<Combatant, 'cls' | 'level' | 'speed'>,
+): number {
+  if (combatant.speed !== undefined) return combatant.speed
   const level = combatant.level ?? 1
   return balance.combat.classSpeed[combatant.cls] + (level - 1)
 }
@@ -145,6 +152,10 @@ function steal(state: CombatState, thief: Side): void {
   state[thief].maxHp += amount
   state[thief].hp += amount
   state[thief].atk += config.atk
+  const thiefDmg = state[thief].dmg
+  if (thiefDmg) {
+    state[thief].dmg = [thiefDmg[0] + config.atk, thiefDmg[1] + config.atk]
+  }
 
   state.events.push({ type: 'steal', to: thief, from: victim, hp: amount, atk: config.atk })
 }
@@ -161,10 +172,24 @@ function effectiveAtk(state: CombatState, side: Side): number {
   return combatant.atk + steps * config.atkPerMissingStep
 }
 
+function attackOf(state: CombatState, side: Side): number {
+  const attacker = state[side]
+  if (balance.combat.damageMode !== 'random' || !attacker.dmg) {
+    return effectiveAtk(state, side)
+  }
+
+  const [min, max] = attacker.dmg
+  const span = max - min + 1
+  const roll = min + Math.floor(nextRandom(state) * span)
+  // Horde and other attack modifiers still apply on top of the random roll.
+  const attackBonus = effectiveAtk(state, side) - attacker.atk
+  return roll + attackBonus
+}
+
 function damageOf(state: CombatState, side: Side): number {
   const attacker = state[side]
   const defender = state[opposite(side)]
-  return Math.floor(effectiveAtk(state, side) * multiplier(attacker.cls, defender.cls))
+  return Math.floor(attackOf(state, side) * multiplier(attacker.cls, defender.cls))
 }
 
 function resolveSide(state: CombatState, side: Side): void {

@@ -1,4 +1,5 @@
 import rawCards from '../../cards.json'
+import rawFactionBalance from '../data/factionBalance.json'
 import {
   COMBAT_CLASSES,
   FACTIONS,
@@ -32,6 +33,12 @@ function isPositiveInteger(value: unknown): value is number {
 
 function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
   return typeof value === 'string' && (values as readonly string[]).includes(value)
+}
+
+function isDamageRange(value: unknown): value is [number, number] {
+  if (!Array.isArray(value) || value.length <= 1) return false
+  const [min, max] = value
+  return isPositiveInteger(min) && isPositiveInteger(max) && min <= max
 }
 
 function describe(value: unknown): string {
@@ -145,6 +152,68 @@ export function parseCards(data: unknown): Card[] {
   return cards
 }
 
+/**
+ * Overlays balanced per faction/class/level values onto the validated roster.
+ * Identity, name and art stay in cards.json; combat numbers come from
+ * factionBalance.json so the same class can differ by faction.
+ */
+function mergeFactionBalance(cards: Card[]): Card[] {
+  const table = rawFactionBalance as unknown
+  if (!isRecord(table)) {
+    throw new CardValidationError(['factionBalance: expected an object'])
+  }
+
+  const issues: string[] = []
+  const merged = cards.map((card) => {
+    const factionEntry = table[card.faction]
+    const classEntry = isRecord(factionEntry) ? factionEntry[card.cls] : undefined
+    const rawLevels = isRecord(classEntry) ? classEntry.levels : undefined
+
+    if (!Array.isArray(rawLevels)) {
+      issues.push(`factionBalance.${card.faction}.${card.cls}.levels: expected an array`)
+      return card
+    }
+
+    if (rawLevels.length < card.levels.length) {
+      issues.push(
+        `factionBalance.${card.faction}.${card.cls}.levels: expected at least ${card.levels.length} levels`,
+      )
+      return card
+    }
+
+    const levels = card.levels.map((level, index) => {
+      const path = `factionBalance.${card.faction}.${card.cls}.levels[${index}]`
+      const raw = rawLevels[index]
+      if (!isRecord(raw)) {
+        issues.push(`${path}: expected an object`)
+        return level
+      }
+
+      const { atk, hp, speed, dmg } = raw
+      const atkOk = isPositiveInteger(atk)
+      const hpOk = isPositiveInteger(hp)
+      const speedOk = isPositiveInteger(speed)
+
+      if (!atkOk) issues.push(`${path}.atk: expected a positive integer, got ${describe(atk)}`)
+      if (!hpOk) issues.push(`${path}.hp: expected a positive integer, got ${describe(hp)}`)
+      if (!speedOk) issues.push(`${path}.speed: expected a positive integer, got ${describe(speed)}`)
+
+      if (!isDamageRange(dmg)) {
+        issues.push(`${path}.dmg: expected an ascending positive integer range, got ${describe(dmg)}`)
+        return level
+      }
+
+      if (!atkOk || !hpOk || !speedOk) return level
+      return { ...level, atk, hp, dmg, speed }
+    })
+
+    return { ...card, levels }
+  })
+
+  if (issues.length > 0) throw new CardValidationError(issues)
+  return merged
+}
+
 export function loadCards(): Card[] {
-  return parseCards(rawCards)
+  return mergeFactionBalance(parseCards(rawCards))
 }

@@ -164,6 +164,8 @@ export class ShopScene extends Phaser.Scene {
       atk: stats.atk,
       hp: stats.hp,
       maxHp: stats.hp,
+      dmg: stats.dmg,
+      speed: stats.speed,
       xp: 0,
       xpMax: 1,
       artifact: null,

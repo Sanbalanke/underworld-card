@@ -15,6 +15,7 @@ import { FACTION_COLORS } from './presentation.ts'
 export interface CardVM {
   id: string; name: string; faction: string; cls: string
   level: number; atk: number; hp: number; maxHp: number
+  dmg?: [number, number]; speed?: number
   xp: number; xpMax: number
   artifact: string | null
   traitActive: boolean
@@ -129,9 +130,11 @@ export class CardView extends Phaser.GameObjects.Container {
       this.txt(artifact.x, rowY, '?', L.font.cardNum, L.color.ink, L.family.sans, textOrigin(artifact.align))
     } else {
       this.emblem(g, vm.cls, stat.glyph.x, rowY, 0.32, col)
-      this.txt(stat.attack.x, rowY, String(vm.atk), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.attack.align))
+      const damage = vm.dmg ? `${vm.dmg[0]}–${vm.dmg[1]}` : String(vm.atk)
+      this.txt(stat.attack.x, rowY, damage, L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.attack.align))
       this.txt(stat.health.x, rowY, String(Math.max(vm.hp, 0)), L.font.cardNum, L.color.ink, L.family.sans, textOrigin(stat.health.align))
-      this.speedStat(g, combatSpeed({ cls: vm.cls as CombatClass, level: vm.level }), stat.speed.x, rowY)
+      const speed = vm.speed ?? combatSpeed({ cls: vm.cls as CombatClass, level: vm.level })
+      this.speedStat(g, speed, stat.speed.x, rowY)
       this.artifactIcon(g, vm.artifact, stat.artifact.x, rowY)
     }
 

@@ -258,6 +258,8 @@ export function squadRunCards(
       atk: stats.atk,
       maxHp: stats.hp,
       hp: stats.hp,
+      dmg: stats.dmg,
+      speed: stats.speed,
       level: item.level,
       isBoss: card.isBoss,
     })

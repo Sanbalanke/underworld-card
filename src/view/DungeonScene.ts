@@ -776,6 +776,8 @@ export class DungeonScene extends Phaser.Scene {
       atk: combatant.atk,
       hp: combatant.hp,
       maxHp: combatant.maxHp,
+      dmg: combatant.dmg,
+      speed: combatant.speed,
       xp: 0,
       xpMax: 1,
       artifact: side === 'player' ? (this.run?.dungeon.artifacts[0] ?? null) : null,
@@ -940,6 +942,8 @@ export class DungeonScene extends Phaser.Scene {
       atk: card.atk,
       hp: card.hp,
       maxHp: card.maxHp,
+      dmg: card.dmg,
+      speed: card.speed,
       xp: progress?.atMaxLevel
         ? 1
         : Math.max((progress?.xp ?? 0) - (progress?.currentFloor ?? 0), 0),
@@ -963,6 +967,8 @@ export class DungeonScene extends Phaser.Scene {
       atk: stats.atk,
       hp: stats.hp,
       maxHp: stats.hp,
+      dmg: stats.dmg,
+      speed: stats.speed,
       xp: 0,
       xpMax: 1,
       artifact: null,
