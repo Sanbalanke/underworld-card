@@ -12,8 +12,8 @@ Workflow (согласовано): новые юнит-тесты НЕ обяз�
 
 Легенда: ✅ DONE (закрыт, коммит указан) · ⏳ NEXT (в очереди) · 🔒 FULL (полная версия, не в прототипе).
 
-Порядок очереди: **GOAL-01 → BAL-02 → ART-01 → UI-01 → QA-01 → DOC-01**.
-Текущая база: 326 тестов зелёные (27 файлов).
+Порядок очереди: **BAL-02 → ART-01 → UI-01 → QA-01 → DOC-01**.
+Текущая база: 328 тестов зелёные (27 файлов).
 
 ---
 
@@ -161,21 +161,14 @@ faction+cls+level; id/name/art остаются в cards.json, atk = средн�
 combat.damageMode:"random" → seeded-урон из dmg; инициатива из level.speed
 (fallback classSpeed). CardView показывает диапазон урона (min–max) и скорость.
 
-## GOAL-01 Глобальная цель: собери 3 артефакта ⏳ NEXT
-Engine:
-- balance.json: `dungeonArtifacts = { dungeon1:"vitality", dungeon2:"sharpening",
-  dungeon3:"thorns" }`, `goalTarget = 3`.
-- meta.ts: MetaState.artifactsOwned: ArtifactId[] (персистентные трофеи); campaignWon: boolean.
-- dungeonMeta.ts: при победе над боссом (раунд 10) — дроп сигнатурного артефакта данжа
-  в artifactsOwned, идемпотентно; эвакуация НЕ даёт.
-- На старте run loadout = все artifactsOwned (run-wide, как T-06).
-- Победа кампании: когда artifactsOwned содержит все 3 → campaignWon=true (одноразовый показ).
-View:
-- Трекер цели: 3 слота артефактов в MenuScene и CollectionScene; подпись какой данж дропает.
-- DungeonScene: на победе над боссом — тост/карта дропа артефакта в итогах раунда.
-- Экран победы «Кампания пройдена: 3 артефакта собраны» (одноразово), со статистикой
-  и кнопками «В меню»/«В коллекцию»; не блокирует endless.
-Коммит [GOAL-01].
+## GOAL-01 Глобальная цель: собери 3 артефакта ✅ [GOAL-01]
+balance.json: dungeonArtifacts {dungeon1:vitality, dungeon2:sharpening,
+dungeon3:thorns}, goalTarget 3. MetaState.artifactsOwned (постоянные трофеи) и
+campaignWon (одноразовый показ победы); старые сейвы нормализуются. Победа над
+боссом раунда 10 выдаёт сигнатурный артефакт идемпотентно; эвакуация не даёт.
+Забег стартует со всеми artifactsOwned (run-wide). Трекер 3 слотов в меню и
+правой панели коллекции, тост дропа в итогах раунда, экран «Кампания пройдена»
+один раз; endless не блокируется.
 
 ## BAL-02 Баланс-пасс и 30-минутный плейтест ⏳
 tools/sim.ts: seeded monte-carlo (N>=1000) → винрейт каждого данжа (цель 40–60%),

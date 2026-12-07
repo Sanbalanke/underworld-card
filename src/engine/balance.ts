@@ -6,6 +6,10 @@ export const POT_PAYOUTS = ['winAllThree'] as const
 export const ROTATIONS = ['benchedUntilAllOthersFought'] as const
 export const CANCELLED_BY = ['death', 'demonMirror'] as const
 
+/** Dungeon order used by `dungeonArtifacts`; keys match the balance file. */
+export const DUNGEON_ARTIFACT_KEYS = ['dungeon1', 'dungeon2', 'dungeon3'] as const
+export type DungeonArtifactKey = (typeof DUNGEON_ARTIFACT_KEYS)[number]
+
 export type CombatOrder = (typeof COMBAT_ORDERS)[number]
 export type PotPayout = (typeof POT_PAYOUTS)[number]
 export type Rotation = (typeof ROTATIONS)[number]
@@ -142,6 +146,12 @@ export interface DungeonConfig {
   rotation: string
 }
 
+/** Campaign goal: one signature artifact per dungeon, all three to win. */
+export interface GoalConfig {
+  dungeonArtifacts: Record<DungeonArtifactKey, string>
+  goalTarget: number
+}
+
 export interface Balance {
   combat: CombatConfig
   matrix: Matrix
@@ -150,6 +160,8 @@ export interface Balance {
   xp: XpConfig
   progression: ProgressionConfig
   artifacts: ArtifactsConfig
+  dungeonArtifacts: GoalConfig['dungeonArtifacts']
+  goalTarget: number
   economy: EconomyConfig
   squad: SquadConfig
   starter: StarterConfig

@@ -43,6 +43,12 @@
     "regeneration": { "healAfterRoundPercent": 20 },
     "thorns":       { "reflectPercent": 10 }
   },
+  "dungeonArtifacts": {
+    "dungeon1": "vitality",
+    "dungeon2": "sharpening",
+    "dungeon3": "thorns"
+  },
+  "goalTarget": 3,
   "economy": {
     "startGold": 300,
     "dungeonGoldPerRound": [3, 7],

@@ -26,6 +26,7 @@ import {
 } from './collectionLayout.ts'
 import { L, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
+import { addGoalTracker } from './goalTracker.ts'
 import {
   CLASS_GLYPHS,
   CLASS_LABELS,
@@ -380,6 +381,8 @@ export class CollectionScene extends Phaser.Scene {
       }
     }
 
+    this.buildGoalTracker()
+
     // Everything created above belongs to the fixed right panel. Moving the
     // objects into its own container keeps them outside the cards mask.
     const added = this.children.list.filter(
@@ -498,6 +501,14 @@ export class CollectionScene extends Phaser.Scene {
       fontSize: L.font.small,
       color: colorToCss(L.color.mute),
       wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
+    })
+  }
+
+  private buildGoalTracker(): void {
+    addGoalTracker(this, this.store.state, {
+      x: PANEL_X + L.margin,
+      y: 760,
+      width: L.panelW - L.margin * 2,
     })
   }
 

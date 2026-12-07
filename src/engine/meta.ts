@@ -100,6 +100,13 @@ export interface MetaState {
    * a missing flag is treated as "not shown yet".
    */
   onboardingSeen?: boolean
+  /** Permanent campaign trophies; they survive every save and every run. */
+  artifactsOwned: ArtifactId[]
+  /**
+   * Pending campaign-victory screen. Set once when the third dungeon artifact
+   * is awarded and consumed by the view after it shows the victory overlay.
+   */
+  campaignWon: boolean
 }
 
 export interface StorageLike {
@@ -152,6 +159,8 @@ export function createNewGame(): MetaState {
     squad: balance.starter.squad.map((cardId) => cardId),
     run: null,
     onboardingSeen: false,
+    artifactsOwned: [],
+    campaignWon: false,
   }
 }
 
@@ -196,9 +205,21 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
     const parsed: unknown = JSON.parse(raw)
     const error = validateMetaState(parsed)
     if (error) return freshWithWarning(storage)
-    return { state: parsed as MetaState, warning: null }
+    return { state: normalizeMetaState(parsed as MetaState), warning: null }
   } catch {
     return freshWithWarning(storage)
+  }
+}
+
+/**
+ * Fills campaign fields missing from older v3 saves. A missing trophy list is
+ * an empty list and a missing victory flag is "not pending".
+ */
+function normalizeMetaState(state: MetaState): MetaState {
+  return {
+    ...state,
+    artifactsOwned: state.artifactsOwned ?? [],
+    campaignWon: state.campaignWon ?? false,
   }
 }
 
@@ -741,6 +762,15 @@ export function validateMetaState(value: unknown): string | null {
 
   if (value.onboardingSeen !== undefined && !isBoolean(value.onboardingSeen)) {
     return 'onboardingSeen must be a boolean'
+  }
+
+  if (value.artifactsOwned !== undefined) {
+    const artifactsOwned = validateArtifactArray(value.artifactsOwned, 'artifactsOwned')
+    if (artifactsOwned) return artifactsOwned
+  }
+
+  if (value.campaignWon !== undefined && !isBoolean(value.campaignWon)) {
+    return 'campaignWon must be a boolean'
   }
 
   if (value.run !== null) {

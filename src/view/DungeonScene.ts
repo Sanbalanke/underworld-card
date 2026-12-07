@@ -12,6 +12,7 @@ import {
 } from '../engine/dungeon.ts'
 import {
   canEvacuate,
+  dungeonArtifactId,
   enemyAt,
   enemyCombatant,
   finishRun,
@@ -38,12 +39,15 @@ import {
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
+import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { CombatRunner } from './combatRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
+  ARTIFACT_GLYPHS,
+  ARTIFACT_LABELS,
   CLASS_LABELS,
   FACTION_LABELS,
   colorToCss,
@@ -242,6 +246,7 @@ export class DungeonScene extends Phaser.Scene {
       this.cards,
     )
     const run = startRun(runCards, definition.id, {
+      artifacts: this.store.state.artifactsOwned,
       playerTraits: bannerFactions(this.store.state.squad, this.cards),
     })
 
@@ -743,6 +748,42 @@ export class DungeonScene extends Phaser.Scene {
         .setOrigin(0.5)
     }
 
+    const bossDrop =
+      win && this.run && result.round === balance.dungeon.bossRound
+        ? dungeonArtifactId(this.run.dungeonId ?? '')
+        : null
+
+    if (bossDrop) {
+      const alreadyOwned = this.store.state.artifactsOwned.includes(bossDrop)
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2 + 82, 560, 88, L.color.surface)
+        .setStrokeStyle(2, L.color.gold)
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 + 64,
+          `${ARTIFACT_GLYPHS[bossDrop]} Артефакт: ${ARTIFACT_LABELS[bossDrop]}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.body,
+            color: colorToCss(L.color.gold),
+          },
+        )
+        .setOrigin(0.5)
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 + 94,
+          alreadyOwned ? 'Уже в коллекции' : 'Добавлен в коллекцию',
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(alreadyOwned ? L.color.dim : L.color.success),
+          },
+        )
+        .setOrigin(0.5)
+    }
+
     const again = this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2 + 200, 260, 58, L.color.accent)
       .setStrokeStyle(2, L.color.gold)
@@ -796,6 +837,14 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private showResults(resolution: RunResolution): void {
+    if (this.store.state.campaignWon) {
+      this.store.decide((state) => {
+        state.campaignWon = false
+      })
+      this.showCampaignVictory(resolution)
+      return
+    }
+
     const view = runResultView(resolution.outcome)
 
     this.add
@@ -894,6 +943,18 @@ export class DungeonScene extends Phaser.Scene {
         action.reset,
       )
     })
+  }
+
+  private showCampaignVictory(resolution: RunResolution): void {
+    addCampaignVictoryOverlay(
+      this,
+      this.store.state,
+      { gold: resolution.gold, stones: resolution.stones },
+      {
+        menu: () => this.scene.start(SCENES.menu),
+        collection: () => this.scene.start(SCENES.collection),
+      },
+    )
   }
 
   private textButton(

@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { MetaStore } from '../engine/meta.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
+import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { MENU_PANEL, MENU_SUBTITLE, MENU_TITLE, menuPanelRect } from './menuLayout.ts'
 import { L, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
@@ -11,6 +12,7 @@ import {
 } from './onboarding.ts'
 import { colorToCss } from './presentation.ts'
 import { SCENES, menuActions, type MenuAction } from './routing.ts'
+import { addGoalTracker } from './goalTracker.ts'
 
 const BUTTON_WIDTH = 560
 const BUTTON_HEIGHT = 64
@@ -36,9 +38,29 @@ export class MenuScene extends Phaser.Scene {
     this.buildTitle()
     addSceneNav(this, SCENES.menu)
     this.buildButtons()
+    this.buildGoalTracker()
     this.buildWarning()
 
-    if (needsOnboarding(this.store.state)) this.buildOnboarding()
+    if (this.store.state.campaignWon) {
+      this.buildCampaignVictory()
+    } else if (needsOnboarding(this.store.state)) {
+      this.buildOnboarding()
+    }
+  }
+
+  /**
+   * A reload can land on the menu after the third trophy was awarded but before
+   * the victory screen was shown. Consume the flag here so it still appears
+   * exactly once and survives a restart.
+   */
+  private buildCampaignVictory(): void {
+    this.store.decide((state) => {
+      state.campaignWon = false
+    })
+    addCampaignVictoryOverlay(this, this.store.state, {}, {
+      menu: () => this.scene.restart(),
+      collection: () => this.scene.start(SCENES.collection),
+    })
   }
 
   private buildWarning(): void {
@@ -92,6 +114,15 @@ export class MenuScene extends Phaser.Scene {
     actions.forEach((action, index) => {
       const y = BUTTON_TOP + index * (BUTTON_HEIGHT + BUTTON_GAP)
       this.buildButton(action, y)
+    })
+  }
+
+  private buildGoalTracker(): void {
+    const panel = menuPanelRect()
+    addGoalTracker(this, this.store.state, {
+      x: panel.x + 80,
+      y: 790,
+      width: panel.width - 160,
     })
   }
 

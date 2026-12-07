@@ -1,6 +1,6 @@
 import rawDungeons from '../data/dungeons.json'
-import type { ArtifactLoadout } from './artifacts.ts'
-import { balance } from './balance.ts'
+import { ARTIFACT_IDS, type ArtifactId, type ArtifactLoadout } from './artifacts.ts'
+import { balance, DUNGEON_ARTIFACT_KEYS } from './balance.ts'
 import { loadCards } from './cards.ts'
 import type { Combatant } from './combat.ts'
 import {
@@ -229,6 +229,66 @@ export function runDungeon(run: MetaRun): DungeonDefinition {
   return loadDungeonDefinitions()[0]
 }
 
+/** One campaign trophy slot: which dungeon drops which artifact. */
+export interface GoalSlot {
+  dungeonId: string
+  dungeonName: string
+  artifactId: ArtifactId
+  owned: boolean
+}
+
+/** Signature artifact of a dungeon, or null for an unknown/older id. */
+export function dungeonArtifactId(dungeonId: string): ArtifactId | null {
+  const index = loadDungeonDefinitions().findIndex((entry) => entry.id === dungeonId)
+  const key = DUNGEON_ARTIFACT_KEYS[index]
+  if (!key) return null
+
+  const artifact = balance.dungeonArtifacts[key]
+  return (ARTIFACT_IDS as readonly string[]).includes(artifact)
+    ? (artifact as ArtifactId)
+    : null
+}
+
+/** Three trophy slots in dungeon order, each marked as collected or not. */
+export function goalSlots(state: MetaState): GoalSlot[] {
+  const owned = new Set(state.artifactsOwned ?? [])
+
+  return loadDungeonDefinitions()
+    .map((definition) => {
+      const artifactId = dungeonArtifactId(definition.id)
+      if (!artifactId) return null
+      return {
+        dungeonId: definition.id,
+        dungeonName: definition.name,
+        artifactId,
+        owned: owned.has(artifactId),
+      }
+    })
+    .filter((slot): slot is GoalSlot => slot !== null)
+}
+
+/**
+ * Adds the dungeon's signature artifact to the permanent collection. Repeated
+ * boss kills never duplicate a trophy. The third unique trophy arms the
+ * one-shot campaign victory screen.
+ */
+export function awardDungeonArtifact(
+  state: MetaState,
+  dungeonId: string,
+): ArtifactId | null {
+  const artifactId = dungeonArtifactId(dungeonId)
+  const owned = state.artifactsOwned ?? (state.artifactsOwned = [])
+  if (!artifactId || owned.includes(artifactId)) return null
+
+  owned.push(artifactId)
+
+  if (goalSlots(state).filter((slot) => slot.owned).length >= balance.goalTarget) {
+    state.campaignWon = true
+  }
+
+  return artifactId
+}
+
 /** Enemy config for the current round; null after the boss round. */
 export function enemyAt(
   definition: DungeonDefinition,
@@ -375,6 +435,13 @@ export function resolveRun(
   state.gold += gold
   state.stones += stones
   state.run = null
+
+  // The boss trophy is granted only on a full clear; evacuation stops at
+  // round 9 and must not drop it.
+  if (outcome === 'cleared') {
+    const dungeonId = run.dungeonId ?? loadDungeonDefinitions()[0]?.id
+    if (dungeonId) awardDungeonArtifact(state, dungeonId)
+  }
 
   // A successful run refreshes the shop; a failed run keeps the old stock.
   if (outcome !== 'failed') restockShop(state)

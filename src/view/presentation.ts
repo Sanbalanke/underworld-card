@@ -1,4 +1,5 @@
 import { balance } from '../engine/balance.ts'
+import type { ArtifactId } from '../engine/artifacts.ts'
 import type { CombatEvent, Side } from '../engine/combat.ts'
 import type { CombatClass, Faction } from '../engine/types.ts'
 
@@ -35,6 +36,20 @@ export const CLASS_GLYPHS: Record<CombatClass, string> = {
   mage: '✦',
   rider: '➤',
   boss: '♛',
+}
+
+export const ARTIFACT_LABELS: Record<ArtifactId, string> = {
+  vitality: 'Живучесть',
+  sharpening: 'Заточка',
+  regeneration: 'Регенерация',
+  thorns: 'Шипы',
+}
+
+export const ARTIFACT_GLYPHS: Record<ArtifactId, string> = {
+  vitality: '❤',
+  sharpening: '⚔',
+  regeneration: '✚',
+  thorns: '✸',
 }
 
 /** Returns a 0..1 bar ratio; guards against zero and negative max hp. */
