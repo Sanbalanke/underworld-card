@@ -36,7 +36,7 @@ import {
   canEnterDungeon,
   squadRunCards,
 } from '../engine/squad.ts'
-import type { Card } from '../engine/types.ts'
+import type { Card, CombatClass } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
@@ -53,23 +53,24 @@ import {
   colorToCss,
   defaultSpeed,
   formatEvent,
+  matrixHints,
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 
-const CARD_SCALE = 0.56
+const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
 const CARD_H = L.cardH * CARD_SCALE
-const ENEMY_SCALE = 0.5
 const PANEL_X = VIEW.W - L.panelW
 const PANEL_MID = PANEL_X + L.panelW / 2
-const GRID_COLUMNS = 5
-const GRID_GAP = 20
-const GRID_TOP = 170
-const GRID_WIDTH = GRID_COLUMNS * CARD_W + (GRID_COLUMNS - 1) * GRID_GAP
-const GRID_LEFT = (PANEL_X - GRID_WIDTH) / 2
+const ROSTER_COLUMNS = 4
+const GRID_GAP = 36
+const ROW_GAP = 104
+const GRID_TOP = 180
+const GRID_WIDTH = (ROSTER_COLUMNS + 1) * CARD_W + ROSTER_COLUMNS * GRID_GAP
+const GRID_LEFT = L.margin + (PANEL_X - L.margin * 2 - GRID_WIDTH) / 2
 const DUEL_SCALE = 0.9
 const DUEL_RESULT_DELAY_MS = 500
 
@@ -286,44 +287,150 @@ export class DungeonScene extends Phaser.Scene {
       color: colorToCss(L.color.dim),
     })
 
-    run.dungeon.cards.forEach((card, index) => {
-      const column = index % GRID_COLUMNS
-      const row = Math.floor(index / GRID_COLUMNS)
+    const regular = run.dungeon.cards.filter((card) => !card.isBoss)
+    const bosses = run.dungeon.cards.filter((card) => card.isBoss)
+    const rows = Math.max(1, Math.ceil(regular.length / ROSTER_COLUMNS))
+
+    regular.forEach((card, index) => {
+      const column = index % ROSTER_COLUMNS
+      const row = Math.floor(index / ROSTER_COLUMNS)
       const x = GRID_LEFT + column * (CARD_W + GRID_GAP)
-      const y = GRID_TOP + row * (CARD_H + GRID_GAP)
-      const view = new CardView(this, x, y, this.runCardVm(run, card), CARD_SCALE)
-      const isAvailable = available.has(card.cardId)
+      const y = GRID_TOP + row * (CARD_H + ROW_GAP)
+      this.buildRosterCard(run, card, x, y, available)
+    })
 
-      if (isAvailable) {
-        const ring = this.add.graphics()
-        ring.lineStyle(3, L.color.gold, 1)
-        ring.strokeRoundedRect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, 16)
+    // The boss sits in its own right-hand column, vertically centred between
+    // the regular rows, mirroring the squad screen.
+    const bossX = GRID_LEFT + ROSTER_COLUMNS * (CARD_W + GRID_GAP)
+    const gridHeight = (rows - 1) * (CARD_H + ROW_GAP) + CARD_H
+    const bossY = GRID_TOP + gridHeight / 2 - CARD_H / 2
+    bosses.forEach((card) => this.buildRosterCard(run, card, bossX, bossY, available))
+  }
 
-        this.add
-          .text(x + CARD_W / 2, y + CARD_H + 8, 'В бой', {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.success),
-          })
-          .setOrigin(0.5, 0)
+  private buildRosterCard(
+    run: MetaRun,
+    card: MetaRun['dungeon']['cards'][number],
+    x: number,
+    y: number,
+    available: ReadonlySet<string>,
+  ): void {
+    const view = new CardView(this, x, y, this.runCardVm(run, card), CARD_SCALE)
+    const isAvailable = available.has(card.cardId)
+    const eliminated = isEliminated(run.dungeon, card.cardId)
+    const lockedBoss = card.isBoss && !isAvailable && !eliminated
 
-        view
-          .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => this.deploy(card.cardId))
-        return
-      }
+    if (isAvailable) {
+      const ring = this.add.graphics()
+      ring.lineStyle(3, L.color.gold, 1)
+      ring.strokeRoundedRect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, 16)
 
+      view
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this.deploy(card.cardId))
+    } else {
       this.add
-        .rectangle(x, y, CARD_W, CARD_H, 0x000000, 0.58)
+        .rectangle(x, y, CARD_W, CARD_H, 0x000000, 0.55)
         .setOrigin(0, 0)
-      this.add
-        .text(x + CARD_W / 2, y + CARD_H + 8, this.unavailableLabel(run, card), {
+      if (lockedBoss) this.drawChains(x, y)
+    }
+
+    const badge = isAvailable
+      ? { label: 'В бой', color: L.color.success }
+      : eliminated
+        ? { label: 'Выбыл', color: L.color.danger }
+        : card.isBoss
+          ? {
+              label: `Только раунд ${balance.dungeon.bossCardDeployRound}`,
+              color: L.color.warning,
+            }
+          : { label: 'Отдых', color: L.color.mute }
+
+    this.addBadge(x + CARD_W / 2, y + CARD_H + 10, badge.label, badge.color)
+    this.buildMatrixHints(card.cls, x + CARD_W / 2, y + CARD_H + 42, CARD_W)
+  }
+
+  private drawChains(x: number, y: number): void {
+    const g = this.add.graphics()
+    g.lineStyle(5, L.color.mute, 0.9)
+    g.beginPath()
+    g.moveTo(x + 24, y + 56)
+    g.lineTo(x + CARD_W - 24, y + CARD_H - 56)
+    g.strokePath()
+    g.beginPath()
+    g.moveTo(x + CARD_W - 24, y + 56)
+    g.lineTo(x + 24, y + CARD_H - 56)
+    g.strokePath()
+
+    const cx = x + CARD_W / 2
+    const cy = y + CARD_H / 2
+    g.fillStyle(L.color.gold, 1)
+    g.fillRoundedRect(cx - 16, cy - 4, 32, 26, 5)
+    g.lineStyle(4, L.color.gold, 1)
+    g.strokeCircle(cx, cy - 10, 12)
+  }
+
+  private addBadge(cx: number, top: number, label: string, color: number): void {
+    const text = this.add
+      .text(0, 0, label, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(color),
+      })
+      .setOrigin(0.5)
+    const width = Math.max(text.width + 24, 64)
+    const bg = this.add
+      .rectangle(0, 0, width, 24, color, 0.16)
+      .setStrokeStyle(1.5, color, 0.8)
+    this.add.container(cx, top + 12, [bg, text])
+  }
+
+  /**
+   * Renders the two-line matrix summary under a card. The numbers come from
+   * `balance.json` via `matrixHints`, never from a hard-coded table here.
+   */
+  private buildMatrixHints(
+    cls: CombatClass,
+    cx: number,
+    top: number,
+    width: number,
+  ): number {
+    if (cls === 'boss') {
+      const neutral = this.add
+        .text(cx, top, 'нейтрален: матрица без бонусов', {
           fontFamily: L.family.sans,
-          fontSize: L.font.small,
+          fontSize: L.font.tiny,
           color: colorToCss(L.color.mute),
+          align: 'center',
+          wordWrap: { width, useAdvancedWrap: true },
         })
         .setOrigin(0.5, 0)
-    })
+      return neutral.height
+    }
+
+    const hints = matrixHints(cls)
+    const strong = hints.strong.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+    const weak = hints.weak.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+
+    const strongText = this.add
+      .text(cx, top, `атакует сильнее: ${strong}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(L.color.matrixStrong),
+        align: 'center',
+        wordWrap: { width, useAdvancedWrap: true },
+      })
+      .setOrigin(0.5, 0)
+    const weakText = this.add
+      .text(cx, top + strongText.height + 2, `получает больше урона от: ${weak}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(L.color.matrixWeak),
+        align: 'center',
+        wordWrap: { width, useAdvancedWrap: true },
+      })
+      .setOrigin(0.5, 0)
+
+    return strongText.height + 2 + weakText.height
   }
 
   private buildEnemy(definition: DungeonDefinition, run: MetaRun): void {
@@ -344,31 +451,31 @@ export class DungeonScene extends Phaser.Scene {
       return
     }
 
-    const enemyWidth = L.cardW * ENEMY_SCALE
-    const x = PANEL_X + (L.panelW - enemyWidth) / 2
-    new CardView(this, x, 146, this.enemyVm(config), ENEMY_SCALE)
-
     const card = this.cards.find((entry) => entry.id === config.cardId)
+    if (!card) return
+
+    const x = PANEL_X + (L.panelW - CARD_W) / 2
+    new CardView(this, x, 146, this.enemyVm(config), CARD_SCALE)
+
+    const hintsTop = 146 + CARD_H + 12
+    const hintsHeight = this.buildMatrixHints(card.cls, PANEL_MID, hintsTop, CARD_W)
+    const infoTop = hintsTop + hintsHeight + 12
     const isBoss = run.dungeon.round === balance.dungeon.bossRound
+
     this.add
-      .text(
-        PANEL_MID,
-        382,
-        `${card?.name ?? config.cardId} · ур. ${config.level}`,
-        {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(isBoss ? L.color.danger : L.color.dim),
-        },
-      )
+      .text(PANEL_MID, infoTop, `${card.name} · ур. ${config.level}`, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(isBoss ? L.color.danger : L.color.dim),
+      })
       .setOrigin(0.5)
     this.add
       .text(
         PANEL_MID,
-        404,
+        infoTop + 22,
         isBoss
           ? 'БОСС · трейт врага активен'
-          : `${card ? FACTION_LABELS[card.faction] : ''} · ${card ? CLASS_LABELS[card.cls] : ''}`,
+          : `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -384,14 +491,14 @@ export class DungeonScene extends Phaser.Scene {
     const currentGold = goldEarned(run)
     const currentStones = stonesEarned(run, 'evacuated')
 
-    this.add.text(PANEL_X + L.margin, 470, 'Забег', {
+    this.add.text(PANEL_X + L.margin, 580, 'Забег', {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
     this.add.text(
       PANEL_X + L.margin,
-      504,
+      614,
       `Сыграно раундов: ${roundsPlayed}`,
       {
         fontFamily: L.family.sans,
@@ -401,7 +508,7 @@ export class DungeonScene extends Phaser.Scene {
     )
     this.add.text(
       PANEL_X + L.margin,
-      530,
+      640,
       `Золото за забег: ${currentGold}`,
       {
         fontFamily: L.family.sans,
@@ -411,7 +518,7 @@ export class DungeonScene extends Phaser.Scene {
     )
     this.add.text(
       PANEL_X + L.margin,
-      556,
+      666,
       `Камни за 9-й раунд: ${currentStones} ◆`,
       {
         fontFamily: L.family.sans,
@@ -421,7 +528,7 @@ export class DungeonScene extends Phaser.Scene {
     )
     this.add.text(
       PANEL_X + L.margin,
-      590,
+      700,
       `Награда за раунд: ${roundGold(run.dungeon.seed, nextRound)} золота`,
       {
         fontFamily: L.family.sans,
@@ -431,7 +538,7 @@ export class DungeonScene extends Phaser.Scene {
     )
     this.add.text(
       PANEL_X + L.margin,
-      616,
+      726,
       definition.name,
       {
         fontFamily: L.family.sans,
@@ -469,14 +576,6 @@ export class DungeonScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => this.finish('evacuated'))
     }
-  }
-
-  private unavailableLabel(run: MetaRun, card: { cardId: string; isBoss: boolean }): string {
-    if (isEliminated(run.dungeon, card.cardId)) return 'Выбыл'
-    if (card.isBoss) {
-      return `Только раунд ${balance.dungeon.bossCardDeployRound}`
-    }
-    return 'Отдых'
   }
 
   private deploy(cardId: string): void {

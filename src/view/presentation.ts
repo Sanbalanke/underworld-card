@@ -1,7 +1,7 @@
 import { balance } from '../engine/balance.ts'
 import type { ArtifactId } from '../engine/artifacts.ts'
 import type { CombatEvent, Side } from '../engine/combat.ts'
-import type { CombatClass, Faction } from '../engine/types.ts'
+import { COMBAT_CLASSES, type CombatClass, type Faction } from '../engine/types.ts'
 
 /** Playback speed of the combat view; the allowed values come from balance.json. */
 export type Speed = number
@@ -50,6 +50,24 @@ export const ARTIFACT_GLYPHS: Record<ArtifactId, string> = {
   sharpening: '⚔',
   regeneration: '✚',
   thorns: '✸',
+}
+
+export interface MatrixHints {
+  /** Classes this card hits for more than 1x damage. */
+  strong: CombatClass[]
+  /** Classes that hit this card for more than 1x damage. */
+  weak: CombatClass[]
+}
+
+/**
+ * Reads the class matrix from balance.json at runtime. Keeping the lookup here
+ * prevents the view from duplicating the multiplier table.
+ */
+export function matrixHints(cls: CombatClass): MatrixHints {
+  return {
+    strong: COMBAT_CLASSES.filter((defender) => balance.matrix[cls][defender] > 1),
+    weak: COMBAT_CLASSES.filter((attacker) => balance.matrix[attacker][cls] > 1),
+  }
 }
 
 /** Returns a 0..1 bar ratio; guards against zero and negative max hp. */

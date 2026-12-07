@@ -6,6 +6,8 @@ export const L = {
   headerH: 96,
   /** Inner left/right padding of the large framed panels. */
   panelPad: 48,
+  /** Canonical card scale shared by the squad and dungeon rosters. */
+  squadCardScale: 0.7,
   panelW: 430,
   cardW: 300,
   cardH: 420,
@@ -21,6 +23,8 @@ export const L = {
     line: 0x352f4d, ink: 0xf4efe8, dim: 0xa79fc4, mute: 0x6f6790,
     gold: 0xd9b45a, xp: 0x4cc3ff, success: 0x5ac26f, warning: 0xe0a63c, danger: 0xd9534f,
     accent: 0x5a49b8,
+    /** Muted pair for the class-matrix hints under dungeon cards. */
+    matrixStrong: 0x8fbf8a, matrixWeak: 0xcf8a86,
   },
 } as const
 

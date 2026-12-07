@@ -24,7 +24,7 @@ import {
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
 
-const SLOT_SCALE = 0.7
+const SLOT_SCALE = L.squadCardScale
 const SLOT_W = L.cardW * SLOT_SCALE
 const SLOT_H = L.cardH * SLOT_SCALE
 const COLUMN_GAP = L.gap * 2
