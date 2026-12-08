@@ -76,15 +76,15 @@ export function menuActions(state: MetaState): MenuAction[] {
   const bet = balance.economy.tournamentBetPerRound
 
   return [
-    { id: 'collection', label: '→ Коллекция', target: SCENES.collection, note: null },
-    { id: 'shop', label: '→ Магазин', target: SCENES.shop, note: null },
-    { id: 'squad', label: '→ Отряд', target: SCENES.squad, note: null },
+    { id: 'collection', label: 'Коллекция', target: SCENES.collection, note: null },
+    { id: 'shop', label: 'Магазин', target: SCENES.shop, note: null },
+    { id: 'squad', label: 'Отряд', target: SCENES.squad, note: null },
     {
       id: 'dungeon',
       label:
         dungeonRun?.round != null
           ? `Продолжить забег · раунд ${dungeonRun.round}`
-          : '→ Новый забег',
+          : 'Новый забег',
       target: SCENES.dungeon,
       note: dungeonRun === null ? null : 'сохранённый забег',
     },
@@ -93,7 +93,7 @@ export function menuActions(state: MetaState): MenuAction[] {
       label:
         tournamentRun?.tournament && !tournamentRun.tournament.finished
           ? `Продолжить турнир · раунд ${tournamentRun.round}`
-          : '→ Турнир',
+          : 'Турнир',
       target: SCENES.tournament,
       note:
         tournamentRun?.tournament && !tournamentRun.tournament.finished

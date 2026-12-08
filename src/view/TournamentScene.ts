@@ -35,6 +35,8 @@ import {
   type SideNames,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
+import { addSceneBackground } from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.62
 const CARD_W = L.cardW * CARD_SCALE
@@ -67,7 +69,6 @@ interface DuelView {
   log: Phaser.GameObjects.Text
   runner: CombatRunner
   highlights: Record<Side, Phaser.GameObjects.Rectangle>
-  speedLabel: Phaser.GameObjects.Text
 }
 
 /**
@@ -122,9 +123,16 @@ export class TournamentScene extends Phaser.Scene {
   }
 
   private buildBackground(): void {
-    this.add.rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, L.color.bg)
+    addSceneBackground(this, 'tournament')
     this.add
-      .rectangle(PANEL_CENTER_X, PANEL_CENTER_Y, PANEL_W, PANEL_H, L.color.surface)
+      .rectangle(
+        PANEL_CENTER_X,
+        PANEL_CENTER_Y,
+        PANEL_W,
+        PANEL_H,
+        L.color.surface,
+        L.background.panelAlpha,
+      )
       .setStrokeStyle(2, L.color.line)
   }
 
@@ -212,7 +220,7 @@ export class TournamentScene extends Phaser.Scene {
         return
       }
       this.scene.restart()
-    }, canStartTournament(this.store.state))
+    }, true, canStartTournament(this.store.state))
 
     if (!canStartTournament(this.store.state)) {
       message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
@@ -430,7 +438,7 @@ export class TournamentScene extends Phaser.Scene {
     const affordable = this.store.state.gold >= cost
     const available = left > 0 && affordable && !run.tournament.finished && !this.busy
 
-    this.button(x, y, 320, 60, label, () => this.doSwap(kind), available)
+    this.button(x, y, 320, 60, label, () => this.doSwap(kind), false, available)
 
     const note =
       left <= 0
@@ -606,27 +614,21 @@ export class TournamentScene extends Phaser.Scene {
     })
     layer.add(log)
 
-    const speedButton = this.add
-      .rectangle(VIEW.W / 2 + 560, 158, 220, 48, L.color.overlay)
-      .setStrokeStyle(2, L.color.line)
-      .setInteractive({ useHandCursor: true })
-    const speedLabel = this.add
-      .text(VIEW.W / 2 + 560, 158, `Скорость: ${this.speed}x`, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.ink),
-      })
-      .setOrigin(0.5)
-    layer.add(speedButton)
-    layer.add(speedLabel)
-
-    speedButton.on('pointerdown', () => {
-      const duel = this.duel
-      if (!duel) return
-      duel.runner.setSpeed(otherSpeed(duel.runner.currentSpeed))
-      this.speed = duel.runner.currentSpeed
-      speedLabel.setText(`Скорость: ${this.speed}x`)
+    const speedButton = addOutlineButton(this, {
+      x: VIEW.W / 2 + 560,
+      y: 158,
+      width: 220,
+      height: 48,
+      label: `Скорость: ${this.speed}x`,
+      onClick: () => {
+        const duel = this.duel
+        if (!duel) return
+        duel.runner.setSpeed(otherSpeed(duel.runner.currentSpeed))
+        this.speed = duel.runner.currentSpeed
+        speedButton.setLabel(`Скорость: ${this.speed}x`)
+      },
     })
+    layer.add(speedButton.container)
 
     const feed = new EventFeed(names, 8)
     const runner = new CombatRunner(state, {
@@ -645,7 +647,6 @@ export class TournamentScene extends Phaser.Scene {
       log,
       runner,
       highlights,
-      speedLabel,
     }
 
     this.refreshDuel()
@@ -820,7 +821,7 @@ export class TournamentScene extends Phaser.Scene {
         }
       })
       this.scene.start(SCENES.menu)
-    }, true)
+    }, false)
 
     this.button(VIEW.W / 2 + 190, 820, 300, 66, 'Новый турнир', () => {
       const result = startTournament(this.store)
@@ -831,7 +832,7 @@ export class TournamentScene extends Phaser.Scene {
         return
       }
       this.scene.restart()
-    }, canStartTournament(this.store.state))
+    }, true, canStartTournament(this.store.state))
 
     if (!canStartTournament(this.store.state)) {
       message.setText(
@@ -848,32 +849,19 @@ export class TournamentScene extends Phaser.Scene {
     label: string,
     action: () => void,
     primary: boolean,
-  ): Phaser.GameObjects.Rectangle {
-    const rect = this.add
-      .rectangle(
-        x,
-        y,
-        width,
-        height,
-        primary ? L.color.accent : L.color.surface2,
-      )
-      .setStrokeStyle(2, primary ? L.color.gold : L.color.line)
-
-    if (primary) {
-      rect
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => action())
-    }
-
-    this.add
-      .text(x, y, label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.h2,
-        color: colorToCss(primary ? L.color.ink : L.color.mute),
-      })
-      .setOrigin(0.5)
-
-    return rect
+    enabled = true,
+  ): void {
+    addOutlineButton(this, {
+      x,
+      y,
+      width,
+      height,
+      label,
+      primary,
+      enabled,
+      fontSize: L.font.h2,
+      onClick: action,
+    })
   }
 
   private rentedVm(card: ActiveTournamentRun['dungeon']['cards'][number]): CardVM {

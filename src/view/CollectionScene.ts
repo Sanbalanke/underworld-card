@@ -35,6 +35,8 @@ import {
   colorToCss,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
+import { addSceneBackground } from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const PANEL_X = COLLECTION_PANEL_X
 
@@ -73,6 +75,7 @@ export class CollectionScene extends Phaser.Scene {
       focusedId = this.store.state.owned[0]?.cardId ?? ''
     }
 
+    addSceneBackground(this, 'collection')
     this.buildHeader()
     this.buildCards()
     this.buildInspector()
@@ -364,7 +367,14 @@ export class CollectionScene extends Phaser.Scene {
     const before = new Set(this.children.list)
 
     this.add
-      .rectangle(PANEL_X + L.panelW / 2, VIEW.H / 2, L.panelW, VIEW.H, L.color.surface)
+      .rectangle(
+        PANEL_X + L.panelW / 2,
+        VIEW.H / 2,
+        L.panelW,
+        VIEW.H,
+        L.color.surface,
+        L.background.panelAlpha,
+      )
       .setStrokeStyle(2, L.color.line)
 
     const card = this.cards.find((item) => item.id === focusedId)
@@ -430,27 +440,16 @@ export class CollectionScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
 
     const buttonY = 250
-    const button = this.add
-      .rectangle(
-        PANEL_X + L.panelW / 2,
-        buttonY,
-        L.panelW - L.margin * 2,
-        46,
-        check.ok ? L.color.accent : L.color.surface2,
-      )
-      .setStrokeStyle(2, check.ok ? L.color.gold : L.color.line)
-    this.add
-      .text(PANEL_X + L.panelW / 2, buttonY, this.levelUpLabel(check), {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(check.ok ? L.color.ink : L.color.mute),
-      })
-      .setOrigin(0.5)
-
-    if (check.ok) {
-      button.setInteractive({ useHandCursor: true })
-      button.on('pointerdown', () => this.applyLevelUp(owned.cardId))
-    }
+    addOutlineButton(this, {
+      x: PANEL_X + L.panelW / 2,
+      y: buttonY,
+      width: L.panelW - L.margin * 2,
+      height: 46,
+      label: this.levelUpLabel(check),
+      enabled: check.ok,
+      primary: check.ok,
+      onClick: () => this.applyLevelUp(owned.cardId),
+    })
 
     this.add.text(PANEL_X + L.margin, 300, 'Эволюция', {
       fontFamily: L.family.serif,
@@ -463,15 +462,6 @@ export class CollectionScene extends Phaser.Scene {
     for (let level = 1; level <= 3; level += 1) {
       const index = level - 1
       new CardView(this, PANEL_X + 30 + index * evoStep, evoY, this.previewVm(card, level), 0.36)
-      if (index < 2) {
-        this.add
-          .text(PANEL_X + 30 + index * evoStep + 112, evoY + 70, '➜', {
-            fontFamily: L.family.sans,
-            fontSize: L.font.h2,
-            color: colorToCss(L.color.gold),
-          })
-          .setOrigin(0.5)
-      }
     }
   }
 

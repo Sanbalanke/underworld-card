@@ -13,6 +13,8 @@ import {
 import { colorToCss } from './presentation.ts'
 import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addGoalTracker } from './goalTracker.ts'
+import { addSceneBackground } from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const BUTTON_WIDTH = 560
 const BUTTON_HEIGHT = 64
@@ -77,8 +79,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private buildBackground(): void {
+    addSceneBackground(this, 'menu')
     const panel = menuPanelRect()
-    this.add.rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, L.color.bg)
     this.add
       .rectangle(
         panel.x + panel.width / 2,
@@ -86,6 +88,7 @@ export class MenuScene extends Phaser.Scene {
         MENU_PANEL.width,
         MENU_PANEL.height,
         L.color.surface,
+        L.background.panelAlpha,
       )
       .setStrokeStyle(2, L.color.line)
   }
@@ -128,36 +131,19 @@ export class MenuScene extends Phaser.Scene {
 
   private buildButton(action: MenuAction, y: number): void {
     const active = action.target !== null || action.id === 'new-game'
-    const rect = this.add
-      .rectangle(
-        VIEW.W / 2,
-        y,
-        BUTTON_WIDTH,
-        BUTTON_HEIGHT,
-        active ? L.color.surface2 : L.color.surface,
-      )
-      .setStrokeStyle(2, active ? L.color.accent : L.color.line)
-      .setInteractive({ useHandCursor: true })
-
-    rect.on('pointerdown', () => this.activate(action))
-
-    this.add
-      .text(VIEW.W / 2, y, action.label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.h2,
-        color: colorToCss(active ? L.color.ink : L.color.mute),
-      })
-      .setOrigin(0.5)
-
-    if (action.note !== null) {
-      this.add
-        .text(VIEW.W / 2 + BUTTON_WIDTH / 2 - 18, y, action.note, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(L.color.mute),
-        })
-        .setOrigin(1, 0.5)
-    }
+    addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y,
+      width: BUTTON_WIDTH,
+      height: BUTTON_HEIGHT,
+      label: action.label,
+      note: action.note ?? undefined,
+      enabled: active,
+      tone: active ? L.color.dim : L.color.mute,
+      fontSize: L.font.h2,
+      textColor: active ? L.color.ink : L.color.mute,
+      onClick: () => this.activate(action),
+    })
   }
 
   private activate(action: MenuAction): void {
@@ -215,25 +201,20 @@ export class MenuScene extends Phaser.Scene {
       )
     })
 
-    const button = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2 + 196, 320, 58, L.color.accent)
-      .setStrokeStyle(2, L.color.gold)
-      .setInteractive({ useHandCursor: true })
-    layer.add(button)
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, VIEW.H / 2 + 196, 'Понятно', {
-          fontFamily: L.family.sans,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0.5),
-    )
-
-    button.on('pointerdown', () => {
-      completeOnboarding(this.store.state)
-      this.store.save()
-      layer.destroy(true)
+    const button = addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y: VIEW.H / 2 + 196,
+      width: 320,
+      height: 58,
+      label: 'Понятно',
+      primary: true,
+      fontSize: L.font.h2,
+      onClick: () => {
+        completeOnboarding(this.store.state)
+        this.store.save()
+        layer.destroy(true)
+      },
     })
+    layer.add(button.container)
   }
 }

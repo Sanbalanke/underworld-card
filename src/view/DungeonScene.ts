@@ -63,6 +63,11 @@ import {
 } from './presentation.ts'
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
+import {
+  addSceneBackground,
+  type SceneBackgroundName,
+} from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
@@ -85,8 +90,6 @@ interface DuelView {
   cards: Record<Side, CardView>
   log: Phaser.GameObjects.Text
   runner: CombatRunner
-  speedButton: Phaser.GameObjects.Rectangle
-  speedLabel: Phaser.GameObjects.Text
   highlights: Record<Side, Phaser.GameObjects.Rectangle>
 }
 
@@ -146,9 +149,24 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private buildBackground(): void {
+    addSceneBackground(this, this.backgroundName())
     this.add
-      .rectangle(PANEL_MID, VIEW.H / 2, L.panelW, VIEW.H, L.color.surface)
+      .rectangle(
+        PANEL_MID,
+        VIEW.H / 2,
+        L.panelW,
+        VIEW.H,
+        L.color.surface,
+        L.background.panelAlpha,
+      )
       .setStrokeStyle(2, L.color.line)
+  }
+
+  private backgroundName(): SceneBackgroundName {
+    const id = this.run?.dungeonId
+    if (id === 'sunken-temple') return 'dungeon2'
+    if (id === 'abyss-throne') return 'dungeon3'
+    return 'dungeon1'
   }
 
   private buildHeader(title: string, subtitle: string): void {
@@ -179,7 +197,7 @@ export class DungeonScene extends Phaser.Scene {
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
       })
-      this.textButton(L.margin + 130, 190, 260, 56, '→ В отряд', 'squad', true)
+      this.textButton(L.margin + 130, 190, 260, 56, 'В отряд', 'squad', true)
       return
     }
 
@@ -232,14 +250,15 @@ export class DungeonScene extends Phaser.Scene {
       fontSize: L.font.small,
       color: colorToCss(L.color.ink),
     })
-    this.add
-      .text(x + 24, y + height - 64, 'Начать забег', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.xp),
-      })
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.begin(definition))
+    addOutlineButton(this, {
+      x: x + 124,
+      y: y + height - 48,
+      width: 200,
+      height: 48,
+      label: 'Начать забег',
+      primary: true,
+      onClick: () => this.begin(definition),
+    })
   }
 
   private begin(definition: DungeonDefinition): void {
@@ -589,34 +608,18 @@ export class DungeonScene extends Phaser.Scene {
     })
 
     const evacuate = canEvacuate(run)
-    const button = this.add
-      .rectangle(
-        PANEL_MID,
-        VIEW.H - 80,
-        L.panelW - L.margin * 2,
-        58,
-        evacuate ? L.color.danger : L.color.surface2,
-      )
-      .setStrokeStyle(2, evacuate ? L.color.warning : L.color.line)
-
-    this.add
-      .text(
-        PANEL_MID,
-        VIEW.H - 80,
-        evacuate ? 'Эвакуация' : 'Эвакуация после 9-го раунда',
-        {
-          fontFamily: L.family.sans,
-          fontSize: L.font.h2,
-          color: colorToCss(evacuate ? L.color.ink : L.color.mute),
-        },
-      )
-      .setOrigin(0.5)
-
-    if (evacuate) {
-      button
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => this.finish('evacuated'))
-    }
+    addOutlineButton(this, {
+      x: PANEL_MID,
+      y: VIEW.H - 80,
+      width: L.panelW - L.margin * 2,
+      height: 58,
+      label: evacuate ? 'Эвакуация' : 'Эвакуация после 9-го раунда',
+      enabled: evacuate,
+      primary: false,
+      tone: evacuate ? L.color.warning : L.color.mute,
+      fontSize: L.font.h2,
+      onClick: () => this.finish('evacuated'),
+    })
   }
 
   private deploy(cardId: string): void {
@@ -742,23 +745,18 @@ export class DungeonScene extends Phaser.Scene {
       wordWrap: { width: 1160, useAdvancedWrap: true },
     })
 
-    const speedButton = this.add
-      .rectangle(VIEW.W / 2 + 560, 158, 220, 48, L.color.overlay)
-      .setStrokeStyle(2, L.color.line)
-      .setInteractive({ useHandCursor: true })
-    const speedLabel = this.add
-      .text(VIEW.W / 2 + 560, 158, 'Скорость: 1x', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.ink),
-      })
-      .setOrigin(0.5)
-
-    speedButton.on('pointerdown', () => {
-      const runner = this.duel?.runner
-      if (!runner) return
-      runner.setSpeed(otherSpeed(runner.currentSpeed))
-      speedLabel.setText(`Скорость: ${runner.currentSpeed}x`)
+    const speedButton = addOutlineButton(this, {
+      x: VIEW.W / 2 + 560,
+      y: 158,
+      width: 220,
+      height: 48,
+      label: 'Скорость: 1x',
+      onClick: () => {
+        const runner = this.duel?.runner
+        if (!runner) return
+        runner.setSpeed(otherSpeed(runner.currentSpeed))
+        speedButton.setLabel(`Скорость: ${runner.currentSpeed}x`)
+      },
     })
 
     const runner = new CombatRunner(prepared.combat, {
@@ -775,8 +773,6 @@ export class DungeonScene extends Phaser.Scene {
       cards: { player: playerCard, enemy: enemyCard },
       log,
       runner,
-      speedButton,
-      speedLabel,
       highlights,
     }
 
@@ -952,21 +948,18 @@ export class DungeonScene extends Phaser.Scene {
         .setOrigin(0.5)
     }
 
-    const again = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2 + 200, 260, 58, L.color.accent)
-      .setStrokeStyle(2, L.color.gold)
-      .setInteractive({ useHandCursor: true })
-    this.add
-      .text(VIEW.W / 2, VIEW.H / 2 + 200, 'Дальше', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.ink),
-      })
-      .setOrigin(0.5)
-    again.on('pointerdown', () => {
-      this.duel = null
-      this.busy = false
-      this.scene.restart()
+    addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y: VIEW.H / 2 + 200,
+      width: 260,
+      height: 58,
+      label: 'Дальше',
+      primary: true,
+      onClick: () => {
+        this.duel = null
+        this.busy = false
+        this.scene.restart()
+      },
     })
   }
 
@@ -1145,22 +1138,19 @@ export class DungeonScene extends Phaser.Scene {
     primary: boolean,
     reset = false,
   ): void {
-    const rect = this.add
-      .rectangle(x, y, width, height, primary ? L.color.accent : L.color.surface)
-      .setStrokeStyle(2, primary ? L.color.gold : L.color.line)
-      .setInteractive({ useHandCursor: true })
-    rect.on('pointerdown', () => {
-      if (reset) this.store.newGame()
-      this.scene.start(scene)
+    addOutlineButton(this, {
+      x,
+      y,
+      width,
+      height,
+      label,
+      primary,
+      enabled: true,
+      onClick: () => {
+        if (reset) this.store.newGame()
+        this.scene.start(scene)
+      },
     })
-
-    this.add
-      .text(x, y, label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(primary ? L.color.ink : L.color.dim),
-      })
-      .setOrigin(0.5)
   }
 
   private runCardVm(run: MetaRun, card: MetaRun['dungeon']['cards'][number]): CardVM {

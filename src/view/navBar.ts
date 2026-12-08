@@ -1,14 +1,17 @@
-import Phaser from 'phaser'
+import type Phaser from 'phaser'
 import { L } from './layout.ts'
-import { colorToCss } from './presentation.ts'
 import { MAIN_NAV, type SceneKey } from './routing.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const NAV_START_X = L.margin + 200
 const NAV_STEP = 160
+const NAV_WIDTH = 140
+const NAV_HEIGHT = 40
 
 /**
- * Draws the shared top tabs in one fixed order on every scene. The current
- * scene is shown in gold and not clickable; debug scenes (combat, dungeon) are
+ * Shared top tabs in one fixed order on every scene. `startX` is the left edge
+ * of the first pill, so a scene title can reserve space before it. The current
+ * scene is shown as an active outline pill; debug scenes (combat, dungeon) are
  * not part of the tab list.
  */
 export function addSceneNav(
@@ -19,16 +22,18 @@ export function addSceneNav(
 ): void {
   MAIN_NAV.forEach((item, index) => {
     const active = item.scene === current
-    const text = scene.add.text(startX + index * NAV_STEP, y, `→ ${item.label}`, {
-      fontFamily: L.family.sans,
+    addOutlineButton(scene, {
+      x: startX + NAV_WIDTH / 2 + index * NAV_STEP,
+      y,
+      width: NAV_WIDTH,
+      height: NAV_HEIGHT,
+      radius: NAV_HEIGHT / 2,
+      label: item.label,
+      active,
+      primary: active,
+      enabled: !active,
       fontSize: L.font.body,
-      color: colorToCss(active ? L.color.gold : L.color.xp),
+      onClick: () => scene.scene.start(item.scene),
     })
-
-    if (active) return
-
-    text
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => scene.scene.start(item.scene))
   })
 }

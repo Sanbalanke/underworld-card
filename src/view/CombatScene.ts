@@ -15,6 +15,7 @@ import {
 import { addSceneNav } from './navBar.ts'
 import { summarizeCombat } from './results.ts'
 import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 1.1
 const CARD_W = L.cardW * CARD_SCALE
@@ -97,18 +98,15 @@ export class CombatScene extends Phaser.Scene {
 
     addSceneNav(this, SCENES.combat)
 
-    const button = this.add
-      .rectangle(VIEW.W - L.margin - 100, L.margin + 8, 200, 44, L.color.overlay)
-      .setStrokeStyle(2, 0x7b6cf6)
-      .setInteractive({ useHandCursor: true })
-    this.speedLabel = this.add
-      .text(VIEW.W - L.margin - 100, L.margin + 8, 'Скорость: 1x', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: '#e4dcff',
-      })
-      .setOrigin(0.5)
-    button.on('pointerdown', () => this.toggleSpeed())
+    const button = addOutlineButton(this, {
+      x: VIEW.W - L.margin - 100,
+      y: L.margin + 8,
+      width: 200,
+      height: 44,
+      label: 'Скорость: 1x',
+      onClick: () => this.toggleSpeed(),
+    })
+    this.speedLabel = button.label
   }
 
   private buildHighlights(): void {
@@ -259,18 +257,15 @@ export class CombatScene extends Phaser.Scene {
         .setOrigin(0.5)
     })
 
-    const again = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2 + 150, 240, 50, 0x5a49b8)
-      .setStrokeStyle(2, L.color.gold)
-      .setInteractive({ useHandCursor: true })
-    this.add
-      .text(VIEW.W / 2, VIEW.H / 2 + 150, 'Ещё бой', {
-        fontFamily: L.family.serif,
-        fontSize: L.font.h2,
-        color: '#ffffff',
-      })
-      .setOrigin(0.5)
-
-    again.on('pointerdown', () => this.scene.restart())
+    addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y: VIEW.H / 2 + 150,
+      width: 240,
+      height: 50,
+      label: 'Ещё бой',
+      primary: true,
+      fontSize: L.font.h2,
+      onClick: () => this.scene.restart(),
+    })
   }
 }

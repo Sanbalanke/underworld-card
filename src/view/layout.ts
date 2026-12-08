@@ -26,6 +26,22 @@ export const L = {
     /** Muted pair for the class-matrix hints under dungeon cards. */
     matrixStrong: 0x8fbf8a, matrixWeak: 0xcf8a86,
   },
+  /** Shared outline-button tokens (UI-02). */
+  button: {
+    radius: 10,
+    strokeWidth: 2,
+    fillAlpha: 0.08,
+    hoverFillAlpha: 0.16,
+    pressScale: 0.97,
+    glowAlpha: 0.28,
+    focusAlpha: 0.9,
+  },
+  background: {
+    /** Readability scrim drawn above an optional scene background. */
+    scrimAlpha: 0.55,
+    /** Large panels stay slightly translucent so the scene reads through. */
+    panelAlpha: 0.85,
+  },
 } as const
 
 export const cols = (density: number) => density

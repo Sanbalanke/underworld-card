@@ -9,6 +9,8 @@ import { L, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import { colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
+import { addSceneBackground } from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.78
 const CARD_W = L.cardW * CARD_SCALE
@@ -45,6 +47,7 @@ export class ShopScene extends Phaser.Scene {
     ensureShop(this.store.state, this.cards)
     this.store.save()
 
+    addSceneBackground(this, 'shop')
     this.buildHeader()
     this.buildOffers()
   }
@@ -127,23 +130,16 @@ export class ShopScene extends Phaser.Scene {
 
     const state = this.buttonState(offer)
     const y = CARD_TOP + CARD_H + 82
-    const button = this.add
-      .rectangle(x + CARD_W / 2, y, BUTTON_WIDTH, BUTTON_HEIGHT, state.active ? L.color.accent : L.color.surface2)
-      .setStrokeStyle(2, state.active ? L.color.gold : L.color.line)
-
-    this.add
-      .text(x + CARD_W / 2, y, state.label, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(state.active ? L.color.ink : L.color.mute),
-      })
-      .setOrigin(0.5)
-
-    if (!state.active) return
-
-    button
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.buy(offer.cardId))
+    addOutlineButton(this, {
+      x: x + CARD_W / 2,
+      y,
+      width: BUTTON_WIDTH,
+      height: BUTTON_HEIGHT,
+      label: state.label,
+      enabled: state.active,
+      primary: state.active,
+      onClick: () => this.buy(offer.cardId),
+    })
   }
 
   private buttonState(offer: ShopEntry): OfferButtonState {

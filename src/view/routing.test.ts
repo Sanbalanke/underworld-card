@@ -78,7 +78,7 @@ describe('menu run action', () => {
   it('offers a new run when no run is saved', () => {
     const action = menuActions(createNewGame()).find((item) => item.id === 'dungeon')
 
-    expect(action?.label).toBe('→ Новый забег')
+    expect(action?.label).toBe('Новый забег')
     expect(action?.target).toBe(SCENES.dungeon)
     expect(activeRunRound(createNewGame())).toBeNull()
   })
@@ -116,7 +116,7 @@ describe('menu run action', () => {
     const action = menuActions(state).find((item) => item.id === 'dungeon')
     expect(state.run).toBeNull()
     expect(activeRunRound(state)).toBeNull()
-    expect(action?.label).toBe('→ Новый забег')
+    expect(action?.label).toBe('Новый забег')
   })
 })
 

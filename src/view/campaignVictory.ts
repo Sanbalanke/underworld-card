@@ -4,6 +4,7 @@ import type { MetaState } from '../engine/meta.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 import { addGoalTracker } from './goalTracker.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 export interface CampaignVictoryStats {
   gold?: number
@@ -111,17 +112,13 @@ function addOverlayButton(
   primary: boolean,
   onClick: () => void,
 ): void {
-  scene.add
-    .rectangle(x, y, 260, 58, primary ? L.color.accent : L.color.surface)
-    .setStrokeStyle(2, primary ? L.color.gold : L.color.line)
-    .setInteractive({ useHandCursor: true })
-    .on('pointerdown', onClick)
-
-  scene.add
-    .text(x, y, label, {
-      fontFamily: L.family.sans,
-      fontSize: L.font.body,
-      color: colorToCss(primary ? L.color.ink : L.color.dim),
-    })
-    .setOrigin(0.5)
+  addOutlineButton(scene, {
+    x,
+    y,
+    width: 260,
+    height: 58,
+    label,
+    primary,
+    onClick,
+  })
 }

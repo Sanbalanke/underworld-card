@@ -40,7 +40,7 @@ export function runResultView(outcome: RunOutcome): RunResultView {
       subtitle: 'Подземелье пройдено',
       actions: [
         { label: 'В коллекцию', scene: SCENES.collection, primary: true },
-        { label: '→ Отряд', scene: SCENES.squad, primary: false },
+        { label: 'Отряд', scene: SCENES.squad, primary: false },
       ],
     }
   }
@@ -50,7 +50,7 @@ export function runResultView(outcome: RunOutcome): RunResultView {
     subtitle: 'Отряд выбрался после 9-го раунда',
     actions: [
       { label: 'В коллекцию', scene: SCENES.collection, primary: true },
-      { label: '→ Отряд', scene: SCENES.squad, primary: false },
+      { label: 'Отряд', scene: SCENES.squad, primary: false },
     ],
   }
 }

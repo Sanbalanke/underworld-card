@@ -23,6 +23,8 @@ import {
   colorToCss,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
+import { addSceneBackground } from './sceneBackground.ts'
+import { addOutlineButton } from './uiButton.ts'
 
 const SLOT_SCALE = L.squadCardScale
 const SLOT_W = L.cardW * SLOT_SCALE
@@ -72,6 +74,7 @@ export class SquadScene extends Phaser.Scene {
       selectedSlot = null
     }
 
+    addSceneBackground(this, 'squad')
     this.buildHeader()
     this.buildPanel()
     this.buildSlots()
@@ -109,7 +112,14 @@ export class SquadScene extends Phaser.Scene {
 
   private buildPanel(): void {
     this.add
-      .rectangle(PANEL_MID, VIEW.H / 2, L.panelW, VIEW.H, L.color.surface)
+      .rectangle(
+        PANEL_MID,
+        VIEW.H / 2,
+        L.panelW,
+        VIEW.H,
+        L.color.surface,
+        L.background.panelAlpha,
+      )
       .setStrokeStyle(2, L.color.line)
 
     const active = bannerFactions(this.store.state.squad, this.cards)
@@ -289,29 +299,17 @@ export class SquadScene extends Phaser.Scene {
       wordWrap: { width: PANEL_W, useAdvancedWrap: true },
     })
 
-    const button = this.add
-      .rectangle(
-        PANEL_MID,
-        VIEW.H - 70,
-        PANEL_W,
-        56,
-        canEnter ? L.color.accent : L.color.surface2,
-      )
-      .setStrokeStyle(2, canEnter ? L.color.gold : L.color.line)
-
-    this.add
-      .text(PANEL_MID, VIEW.H - 70, '→ В данж', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.h2,
-        color: colorToCss(canEnter ? L.color.ink : L.color.mute),
-      })
-      .setOrigin(0.5)
-
-    if (canEnter) {
-      button
-        .setInteractive({ useHandCursor: true })
-        .on('pointerdown', () => this.scene.start(SCENES.dungeon))
-    }
+    addOutlineButton(this, {
+      x: PANEL_MID,
+      y: VIEW.H - 70,
+      width: PANEL_W,
+      height: 56,
+      label: 'В данж',
+      enabled: canEnter,
+      primary: canEnter,
+      fontSize: L.font.h2,
+      onClick: () => this.scene.start(SCENES.dungeon),
+    })
   }
 
   private buildSlots(): void {
