@@ -63,7 +63,7 @@ export type TraitConfig = TraitConfigs[Faction]
 
 export interface TraitActivationConfig {
   playerRequiresBossBanner: boolean
-  enemyAlwaysActiveInDungeon: boolean
+  enemyRequiresDungeonBossFaction: boolean
   tournamentAllTraitsOff: boolean
 }
 

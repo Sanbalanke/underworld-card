@@ -223,6 +223,15 @@ export function dungeonDefinition(id: string): DungeonDefinition {
   return definition
 }
 
+/** Faction of the dungeon boss; enemy traits are active only for it. */
+export function dungeonBossFaction(
+  definition: DungeonDefinition,
+  cards: readonly Card[] = loadCards(),
+): Faction | null {
+  const boss = cards.find((card) => card.id === definition.boss.cardId)
+  return boss?.faction ?? null
+}
+
 /** Uses the stored id, and falls back to the first config for older saves. */
 export function runDungeon(run: MetaRun): DungeonDefinition {
   if (run.dungeonId !== undefined) return dungeonDefinition(run.dungeonId)
@@ -332,6 +341,7 @@ export function startRun(
     seed: options.seed ?? definition.seed,
     artifacts: options.artifacts ?? [],
     playerTraits: options.playerTraits,
+    bossFaction: dungeonBossFaction(definition),
   })
 
   return createMetaRun(dungeon, 'dungeon', definition.id)

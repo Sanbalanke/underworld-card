@@ -9,6 +9,7 @@ import {
   type DungeonState,
 } from './dungeon.ts'
 import type { RunCard } from './runStats.ts'
+import type { Faction } from './types.ts'
 
 function card(overrides: Partial<RunCard> = {}): RunCard {
   return {
@@ -255,11 +256,14 @@ describe('dungeon rotation', () => {
 })
 
 describe('dungeon boss rule', () => {
-  function bossRun(): DungeonState {
-    return createDungeon([
-      card({ cardId: 'a', atk: 1000, maxHp: 1000 }),
-      card({ cardId: 'boss', faction: 'horde', atk: 1000, maxHp: 1000, isBoss: true }),
-    ])
+  function bossRun(bossFaction: Faction = 'horde'): DungeonState {
+    return createDungeon(
+      [
+        card({ cardId: 'a', faction: 'horde', atk: 1000, maxHp: 1000 }),
+        card({ cardId: 'boss', faction: 'horde', atk: 1000, maxHp: 1000, isBoss: true }),
+      ],
+      { bossFaction },
+    )
   }
 
   const enemyWithRevive = () =>
@@ -276,10 +280,27 @@ describe('dungeon boss rule', () => {
     expect(() => playDungeonRound(state, 'boss', enemyWithRevive())).toThrow(DeploymentError)
   })
 
-  it('keeps boss banner traits active while the boss does not fight', () => {
-    const state = bossRun()
-    playDungeonRound(state, 'a', enemyWithRevive())
-    expect(state.results[0].combat.traits.player).toEqual(['horde'])
+  it('activates traits only for the boss banner and dungeon boss factions', () => {
+    const state = createDungeon(
+      [
+        card({ cardId: 'horde', faction: 'horde', atk: 1000, maxHp: 1000 }),
+        card({ cardId: 'light', faction: 'light', atk: 1000, maxHp: 1000 }),
+        card({ cardId: 'boss', faction: 'horde', atk: 1000, maxHp: 1000, isBoss: true }),
+      ],
+      { bossFaction: 'darkness' },
+    )
+
+    const horde = playDungeonRound(state, 'horde', enemyWithRevive())
+    expect(horde.combat.traits.player).toEqual(['horde'])
+    expect(horde.combat.traits.enemy).toEqual(['darkness'])
+
+    const light = playDungeonRound(
+      state,
+      'light',
+      enemy({ faction: 'light', atk: 1, maxHp: 1000, hp: 1000 }),
+    )
+    expect(light.combat.traits.player).toEqual([])
+    expect(light.combat.traits.enemy).toEqual([])
   })
 
   it('allows the boss card in round 10 and finishes the dungeon after it', () => {

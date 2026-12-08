@@ -551,6 +551,14 @@ function validateDungeonState(value: unknown, path: string): string | null {
     if (playerTraits) return playerTraits
   }
 
+  if (
+    value.bossFaction !== undefined &&
+    value.bossFaction !== null &&
+    !isFaction(value.bossFaction)
+  ) {
+    return `${path}.bossFaction must be a faction or null`
+  }
+
   if (!Array.isArray(value.cards) || value.cards.length === 0) {
     return `${path}.cards must be a non-empty array`
   }

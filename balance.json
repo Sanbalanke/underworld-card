@@ -22,7 +22,7 @@
   },
   "traitActivation": {
     "playerRequiresBossBanner": true,
-    "enemyAlwaysActiveInDungeon": true,
+    "enemyRequiresDungeonBossFaction": true,
     "tournamentAllTraitsOff": true
   },
   "xp": {

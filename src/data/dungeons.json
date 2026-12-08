@@ -32,7 +32,7 @@
         { "cardId": "light-luchnik", "level": 2 },
         { "cardId": "darkness-vsadnik", "level": 2 }
       ],
-      "boss": { "cardId": "darkness-vladyka", "level": 2 }
+      "boss": { "cardId": "demon-knyaz", "level": 2 }
     },
     {
       "id": "abyss-throne",
@@ -49,7 +49,7 @@
         { "cardId": "darkness-luchnitsa", "level": 3 },
         { "cardId": "demon-bes", "level": 3 }
       ],
-      "boss": { "cardId": "demon-knyaz", "level": 3 }
+      "boss": { "cardId": "horde-vozhd", "level": 3 }
     }
   ]
 }

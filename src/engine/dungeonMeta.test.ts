@@ -148,6 +148,12 @@ describe('dungeon definitions', () => {
       const boss = cards.find((entry) => entry.id === dungeon.boss.cardId)
       expect(boss?.isBoss).toBe(true)
     }
+
+    expect(
+      definitions.map((dungeon) => {
+        return cards.find((entry) => entry.id === dungeon.boss.cardId)?.faction
+      }),
+    ).toEqual(['light', 'demon', 'horde'])
   })
 
   it('grows difficulty from the first dungeon to the third', () => {
@@ -183,6 +189,7 @@ describe('dungeon run start', () => {
       state.squad.filter((cardId) => cardId !== null).length,
     )
     expect(run.dungeon.playerTraits).toEqual(bannerFactions(state.squad))
+    expect(run.dungeon.bossFaction).toBe('light')
   })
 
   it('builds enemies from the configured card and level', () => {

@@ -74,6 +74,8 @@ export interface DungeonOptions {
    * them from boss cards in the squad, matching the pre-meta behaviour.
    */
   playerTraits?: readonly Faction[]
+  /** Boss faction of this dungeon; enemy traits activate only for it. */
+  bossFaction?: Faction | null
 }
 
 export interface DungeonState {
@@ -82,6 +84,8 @@ export interface DungeonState {
   artifacts: ArtifactLoadout
   /** Banner traits captured when the run starts. Optional for older saves. */
   playerTraits?: Faction[]
+  /** Boss faction of this dungeon. Optional for older saves. */
+  bossFaction?: Faction | null
   cards: RunCard[]
   activeCardId: string | null
   eliminated: string[]
@@ -106,6 +110,7 @@ export function createDungeon(cards: RunCard[], options: DungeonOptions = {}): D
     round: 1,
     artifacts,
     playerTraits,
+    bossFaction: options.bossFaction ?? null,
     cards: [],
     activeCardId: null,
     eliminated: [],
@@ -214,6 +219,27 @@ function bannerTraits(state: DungeonState): Faction[] {
   return Array.from(new Set(factions))
 }
 
+/**
+ * A player card's trait belongs to its own faction only. The faction is active
+ * when the squad carries a boss banner of that faction, so different factions
+ * in one squad do not grant each other's traits.
+ */
+function playerTraitsFor(state: DungeonState, card: RunCard): Faction[] {
+  if (!balance.traitActivation.playerRequiresBossBanner) return [card.faction]
+
+  const banner = state.playerTraits ?? bannerTraits(state)
+  return banner.includes(card.faction) ? [card.faction] : []
+}
+
+/** Enemy traits are limited to the faction of this dungeon's boss. */
+function enemyTraitsFor(state: DungeonState, enemy: Combatant): Faction[] {
+  if (!balance.traitActivation.enemyRequiresDungeonBossFaction) {
+    return [enemy.faction]
+  }
+
+  return state.bossFaction === enemy.faction ? [enemy.faction] : []
+}
+
 function benchPrevious(state: DungeonState, nextCardId: string): void {
   if (state.activeCardId === null || state.activeCardId === nextCardId) return
 
@@ -236,8 +262,8 @@ export function prepareDungeonRound(
   const hpBefore = card.hp
   const combat = createCombat(card, enemy, {
     seed: state.seed,
-    playerTraits: state.playerTraits ?? bannerTraits(state),
-    enemyTraits: [enemy.faction],
+    playerTraits: playerTraitsFor(state, card),
+    enemyTraits: enemyTraitsFor(state, enemy),
     playerArtifacts: state.artifacts,
   })
 

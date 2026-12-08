@@ -13,6 +13,7 @@ import {
 import {
   canEvacuate,
   dungeonArtifactId,
+  dungeonBossFaction,
   enemyAt,
   enemyCombatant,
   finishRun,
@@ -261,6 +262,12 @@ export class DungeonScene extends Phaser.Scene {
 
   private buildRun(run: MetaRun): void {
     const definition = runDungeon(run)
+    // Older saves predate the dungeon boss faction; patch it before a round is
+    // prepared so enemy trait activation matches the current rules.
+    if (run.dungeon.bossFaction === undefined) {
+      run.dungeon.bossFaction = dungeonBossFaction(definition, this.cards)
+    }
+
     const current = Math.min(run.dungeon.round, balance.dungeon.bossRound)
     const total = balance.dungeon.bossRound
 
@@ -455,8 +462,10 @@ export class DungeonScene extends Phaser.Scene {
     const card = this.cards.find((entry) => entry.id === config.cardId)
     if (!card) return
 
+    const bossFaction = dungeonBossFaction(definition, this.cards)
+    const traitActive = bossFaction !== null && card.faction === bossFaction
     const x = PANEL_X + (L.panelW - CARD_W) / 2
-    new CardView(this, x, 146, this.enemyVm(config), CARD_SCALE)
+    new CardView(this, x, 146, this.enemyVm(config, traitActive), CARD_SCALE)
 
     const hintsTop = 146 + CARD_H + 12
     const hintsHeight = this.buildMatrixHints(card.cls, PANEL_MID, hintsTop, CARD_W)
@@ -475,12 +484,24 @@ export class DungeonScene extends Phaser.Scene {
         PANEL_MID,
         infoTop + 22,
         isBoss
-          ? 'БОСС · трейт врага активен'
+          ? `БОСС · ${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`
           : `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
           color: colorToCss(isBoss ? L.color.danger : L.color.mute),
+        },
+      )
+      .setOrigin(0.5)
+    this.add
+      .text(
+        PANEL_MID,
+        infoTop + 44,
+        traitActive ? 'Трейт врага: активен' : 'Трейт врага: не активен',
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(traitActive ? L.color.success : L.color.mute),
         },
       )
       .setOrigin(0.5)
@@ -1119,7 +1140,7 @@ export class DungeonScene extends Phaser.Scene {
     }
   }
 
-  private enemyVm(config: DungeonEnemyConfig): CardVM {
+  private enemyVm(config: DungeonEnemyConfig, traitActive: boolean): CardVM {
     const card = this.cards.find((entry) => entry.id === config.cardId)
     if (!card) throw new Error(`unknown enemy card: ${config.cardId}`)
 
@@ -1138,7 +1159,7 @@ export class DungeonScene extends Phaser.Scene {
       xp: 0,
       xpMax: 1,
       artifact: null,
-      traitActive: true,
+      traitActive,
     }
   }
 
