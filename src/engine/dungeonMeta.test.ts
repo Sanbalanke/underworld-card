@@ -19,6 +19,7 @@ import {
   playMetaDungeonRound,
   resolveRun,
   roundGold,
+  roundGoldBonus,
   runDungeon,
   runOutcome,
   startRun,
@@ -220,7 +221,9 @@ describe('dungeon rewards and outcomes', () => {
     expect(resolution.outcome).toBe('cleared')
     expect(resolution.gold).toBe(gold)
     expect(resolution.stones).toBe(
-      balance.economy.dungeonStoneAtRound9 + balance.economy.bossStoneBonus,
+      balance.economy.dungeonStoneRounds.length *
+        balance.economy.stonePerMilestone +
+        balance.economy.bossStoneBonus,
     )
     expect(hero.xp).toBe(50 + balance.xp.bossClearBonus)
     expect(victim.xp).toBe(50 + balance.xp.bossClearBonus)
@@ -229,19 +232,20 @@ describe('dungeon rewards and outcomes', () => {
     expect(state.run).toBeNull()
   })
 
-  it('clears the boss after losing round 9: only the boss stone is awarded', () => {
+  it('clears the boss after losing round 9: keeps the round-5 stone and the boss stone', () => {
     const state = createNewGame()
     const rounds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     const run = preparedRun(state, rounds, true, false, false)
     run.dungeon.results[8].winner = 'enemy'
 
     const resolution = resolveRun(state, run, 'cleared')
+    const expected = balance.economy.stonePerMilestone + balance.economy.bossStoneBonus
 
-    expect(resolution.stones).toBe(balance.economy.bossStoneBonus)
-    expect(state.stones).toBe(balance.economy.bossStoneBonus)
+    expect(resolution.stones).toBe(expected)
+    expect(state.stones).toBe(expected)
   })
 
-  it('evacuates after round 9: keeps gold and the round-9 stone, every card gains 5', () => {
+  it('evacuates after round 9: keeps gold and both milestone stones, every card gains 5', () => {
     const state = createNewGame()
     const hero = state.owned.find((card) => card.cardId === 'light-strazh')!
     const victim = state.owned.find((card) => card.cardId === 'darkness-mechnik')!
@@ -252,15 +256,17 @@ describe('dungeon rewards and outcomes', () => {
     const run = preparedRun(state, rounds, false, false, true)
     const gold = goldEarned(run)
     const resolution = resolveRun(state, run, 'evacuated')
+    const expectedStones =
+      balance.economy.dungeonStoneRounds.length * balance.economy.stonePerMilestone
 
     expect(resolution.outcome).toBe('evacuated')
     expect(resolution.gold).toBe(gold)
     expect(resolution.gold).toBeGreaterThan(0)
-    expect(resolution.stones).toBe(balance.economy.dungeonStoneAtRound9)
+    expect(resolution.stones).toBe(expectedStones)
     expect(hero.xp).toBe(50 + balance.xp.evacuateBonus)
     expect(victim.xp).toBe(50 + balance.xp.evacuateBonus)
     expect(state.gold).toBe(balance.economy.startGold + gold)
-    expect(state.stones).toBe(balance.economy.dungeonStoneAtRound9)
+    expect(state.stones).toBe(expectedStones)
   })
 
   it('fails the run: no gold, no stones, and no outcome bonus', () => {
@@ -332,6 +338,11 @@ describe('dungeon rewards and outcomes', () => {
       expect(gold).toBe(roundGold(firstDungeon.seed, round))
       expect(gold).toBeGreaterThanOrEqual(min)
       expect(gold).toBeLessThanOrEqual(max)
+      expect(roundGoldBonus(round)).toBe(
+        round === balance.dungeon.bossRound
+          ? balance.economy.bossGoldBonus
+          : 0,
+      )
     }
   })
 
@@ -345,21 +356,30 @@ describe('dungeon rewards and outcomes', () => {
     )
   })
 
-  it('counts a round-9 stone only after winning the ninth round', () => {
+  it('counts milestone stones only after winning each milestone round', () => {
     const state = createNewGame()
     const partial = preparedRun(state, [1, 2], false, false, false)
     expect(stonesEarned(partial, 'evacuated')).toBe(0)
 
+    const fourth = preparedRun(state, [1, 2, 3, 4], false, false, false)
+    expect(stonesEarned(fourth, 'evacuated')).toBe(0)
+
+    const fifth = preparedRun(state, [1, 2, 3, 4, 5], false, false, false)
+    expect(stonesEarned(fifth, 'evacuated')).toBe(balance.economy.stonePerMilestone)
+
     const eighth = preparedRun(state, [1, 2, 3, 4, 5, 6, 7, 8], false, false, false)
-    expect(stonesEarned(eighth, 'evacuated')).toBe(0)
+    expect(stonesEarned(eighth, 'evacuated')).toBe(balance.economy.stonePerMilestone)
 
     const ninth = preparedRun(state, [1, 2, 3, 4, 5, 6, 7, 8, 9], false, false, false)
     expect(stonesEarned(ninth, 'evacuated')).toBe(
-      balance.economy.dungeonStoneAtRound9,
+      balance.economy.stonePerMilestone * balance.economy.dungeonStoneRounds.length,
     )
     expect(stonesEarned(ninth, 'failed')).toBe(0)
 
     ninth.dungeon.results[8].winner = 'enemy'
+    expect(stonesEarned(ninth, 'evacuated')).toBe(balance.economy.stonePerMilestone)
+
+    ninth.dungeon.results[4].winner = 'enemy'
     expect(stonesEarned(ninth, 'evacuated')).toBe(0)
   })
 })

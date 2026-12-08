@@ -114,7 +114,9 @@ export interface ArtifactsConfig {
 export interface EconomyConfig {
   startGold: number
   dungeonGoldPerRound: number[]
-  dungeonStoneAtRound9: number
+  dungeonStoneRounds: number[]
+  stonePerMilestone: number
+  bossGoldBonus: number
   bossStoneBonus: number
   swapRandomCost: number
   swapFactionCost: number

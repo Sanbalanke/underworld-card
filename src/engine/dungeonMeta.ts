@@ -347,18 +347,33 @@ export function startRun(
   return createMetaRun(dungeon, 'dungeon', definition.id)
 }
 
-/** Deterministic 3..7 gold for one resolved round. */
+/** Deterministic gold for one won round, from `dungeonGoldPerRound`. */
 export function roundGold(seed: number, round: number): number {
   const [min, max] = balance.economy.dungeonGoldPerRound
   const roll = mulberry32(seed + round)()
   return min + Math.floor(roll * (max - min + 1))
 }
 
+/** Extra gold paid on top of the round roll when the boss is defeated. */
+export function roundGoldBonus(round: number): number {
+  return round === balance.dungeon.bossRound ? balance.economy.bossGoldBonus : 0
+}
+
+/** Stones awarded by a won round: milestone rounds and the boss bonus. */
+export function roundStones(round: number): number {
+  const milestone = balance.economy.dungeonStoneRounds.includes(round)
+    ? balance.economy.stonePerMilestone
+    : 0
+  const boss =
+    round === balance.dungeon.bossRound ? balance.economy.bossStoneBonus : 0
+  return milestone + boss
+}
+
 export function goldEarned(run: MetaRun): number {
   return run.dungeon.results.reduce(
     (total, result) =>
       result.winner === 'player'
-        ? total + roundGold(run.dungeon.seed, result.round)
+        ? total + roundGold(run.dungeon.seed, result.round) + roundGoldBonus(result.round)
         : total,
     0,
   )
@@ -367,14 +382,17 @@ export function goldEarned(run: MetaRun): number {
 export function stonesEarned(run: MetaRun, outcome: RunOutcome): number {
   if (outcome === 'failed') return 0
 
-  const passedNinth = run.dungeon.results.some(
-    (result) =>
-      result.round === balance.dungeon.rounds && result.winner === 'player',
+  const milestones = run.dungeon.results.reduce(
+    (total, result) =>
+      result.winner === 'player' &&
+      balance.economy.dungeonStoneRounds.includes(result.round)
+        ? total + balance.economy.stonePerMilestone
+        : total,
+    0,
   )
-  let stones = passedNinth ? balance.economy.dungeonStoneAtRound9 : 0
-
-  if (outcome === 'cleared') stones += balance.economy.bossStoneBonus
-  return stones
+  return outcome === 'cleared'
+    ? milestones + balance.economy.bossStoneBonus
+    : milestones
 }
 
 /**

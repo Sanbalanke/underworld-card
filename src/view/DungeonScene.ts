@@ -21,6 +21,8 @@ import {
   loadDungeonDefinitions,
   playMetaDungeonRound,
   roundGold,
+  roundGoldBonus,
+  roundStones,
   runDungeon,
   runOutcome,
   stonesEarned,
@@ -512,62 +514,79 @@ export class DungeonScene extends Phaser.Scene {
     const nextRound = Math.min(run.dungeon.round, balance.dungeon.bossRound)
     const currentGold = goldEarned(run)
     const currentStones = stonesEarned(run, 'evacuated')
+    const nextGoldBonus = roundGoldBonus(nextRound)
+    const nextStones = roundStones(nextRound)
+    const textX = PANEL_X + L.margin
 
-    this.add.text(PANEL_X + L.margin, 580, 'Забег', {
+    this.add.text(textX, 580, 'Забег', {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
+    this.add.text(textX, 614, `Сыграно раундов: ${roundsPlayed}`, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+    })
+    this.add.text(textX, 640, `Золото за забег: ${currentGold}`, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.gold),
+    })
+    this.add.text(textX, 666, `Камни за забег: ${currentStones} ◆`, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.xp),
+    })
+
+    const milestoneLabel = this.add.text(textX, 692, 'Вехи камней:', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.dim),
+    })
+    balance.economy.dungeonStoneRounds.forEach((round, index) => {
+      const passed = run.dungeon.results.some(
+        (result) => result.round === round && result.winner === 'player',
+      )
+      const upcoming = round >= nextRound && !passed
+      this.add.text(
+        textX + milestoneLabel.width + 12 + index * 52,
+        692,
+        `${round} ◆`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(
+            passed ? L.color.xp : upcoming ? L.color.gold : L.color.mute,
+          ),
+        },
+      )
+    })
+
+    const rewardText = `Награда за раунд: ${roundGold(run.dungeon.seed, nextRound)} золота`
     this.add.text(
-      PANEL_X + L.margin,
-      614,
-      `Сыграно раундов: ${roundsPlayed}`,
+      textX,
+      716,
+      nextGoldBonus > 0 ? `${rewardText} + ${nextGoldBonus} за босса` : rewardText,
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
-        color: colorToCss(L.color.dim),
+        color: colorToCss(nextGoldBonus > 0 ? L.color.gold : L.color.dim),
+        wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
       },
     )
-    this.add.text(
-      PANEL_X + L.margin,
-      640,
-      `Золото за забег: ${currentGold}`,
-      {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(L.color.gold),
-      },
-    )
-    this.add.text(
-      PANEL_X + L.margin,
-      666,
-      `Камни за 9-й раунд: ${currentStones} ◆`,
-      {
+    if (nextStones > 0) {
+      this.add.text(textX, 738, `Бонус раунда: +${nextStones} камень`, {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.xp),
-      },
-    )
-    this.add.text(
-      PANEL_X + L.margin,
-      700,
-      `Награда за раунд: ${roundGold(run.dungeon.seed, nextRound)} золота`,
-      {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(L.color.dim),
-      },
-    )
-    this.add.text(
-      PANEL_X + L.margin,
-      726,
-      definition.name,
-      {
-        fontFamily: L.family.sans,
-        fontSize: L.font.tiny,
-        color: colorToCss(L.color.mute),
-      },
-    )
+      })
+    }
+    this.add.text(textX, 762, definition.name, {
+      fontFamily: L.family.sans,
+      fontSize: L.font.tiny,
+      color: colorToCss(L.color.mute),
+    })
 
     const evacuate = canEvacuate(run)
     const button = this.add
@@ -808,6 +827,8 @@ export class DungeonScene extends Phaser.Scene {
 
     const win = result.winner === 'player'
     const reward = win && this.run ? roundGold(this.run.dungeon.seed, result.round) : 0
+    const bossGold = win ? roundGoldBonus(result.round) : 0
+    const stones = win ? roundStones(result.round) : 0
 
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
@@ -864,12 +885,33 @@ export class DungeonScene extends Phaser.Scene {
         .setOrigin(0.5)
     })
 
-    if (reward > 0) {
+    if (win) {
+      const goldText =
+        bossGold > 0
+          ? `Золото: +${reward} (+${bossGold} за босса)`
+          : `Золото: +${reward}`
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 + 20, `Золото: +${reward}`, {
+        .text(VIEW.W / 2, VIEW.H / 2 + 12, goldText, {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
           color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0.5)
+      if (stones > 0) {
+        this.add
+          .text(VIEW.W / 2, VIEW.H / 2 + 38, `Камни: +${stones} ◆`, {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.xp),
+          })
+          .setOrigin(0.5)
+      }
+    } else {
+      this.add
+        .text(VIEW.W / 2, VIEW.H / 2 + 12, 'Добыча потеряна', {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.danger),
         })
         .setOrigin(0.5)
     }
@@ -882,12 +924,12 @@ export class DungeonScene extends Phaser.Scene {
     if (bossDrop) {
       const alreadyOwned = this.store.state.artifactsOwned.includes(bossDrop)
       this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2 + 82, 560, 88, L.color.surface)
+        .rectangle(VIEW.W / 2, VIEW.H / 2 + 104, 560, 88, L.color.surface)
         .setStrokeStyle(2, L.color.gold)
       this.add
         .text(
           VIEW.W / 2,
-          VIEW.H / 2 + 64,
+          VIEW.H / 2 + 86,
           `${ARTIFACT_GLYPHS[bossDrop]} Артефакт: ${ARTIFACT_LABELS[bossDrop]}`,
           {
             fontFamily: L.family.sans,
@@ -899,7 +941,7 @@ export class DungeonScene extends Phaser.Scene {
       this.add
         .text(
           VIEW.W / 2,
-          VIEW.H / 2 + 94,
+          VIEW.H / 2 + 116,
           alreadyOwned ? 'Уже в коллекции' : 'Добавлен в коллекцию',
           {
             fontFamily: L.family.sans,
@@ -997,34 +1039,44 @@ export class DungeonScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
 
-    this.add
-      .text(
-        VIEW.W / 2,
-        VIEW.H / 2 - 226,
-        `Золото: ${resolution.gold > 0 ? '+' : ''}${resolution.gold}`,
-        {
+    if (resolution.outcome === 'failed') {
+      this.add
+        .text(VIEW.W / 2, VIEW.H / 2 - 208, 'Добыча потеряна', {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
-          color: colorToCss(
-            resolution.gold > 0 ? L.color.gold : L.color.mute,
-          ),
-        },
-      )
-      .setOrigin(0.5)
-    this.add
-      .text(
-        VIEW.W / 2,
-        VIEW.H / 2 - 190,
-        `Камни: ${resolution.stones > 0 ? '+' : ''}${resolution.stones} ◆`,
-        {
-          fontFamily: L.family.sans,
-          fontSize: L.font.h2,
-          color: colorToCss(
-            resolution.stones > 0 ? L.color.xp : L.color.mute,
-          ),
-        },
-      )
-      .setOrigin(0.5)
+          color: colorToCss(L.color.danger),
+        })
+        .setOrigin(0.5)
+    } else {
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 - 226,
+          `Золото: ${resolution.gold > 0 ? '+' : ''}${resolution.gold}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.h2,
+            color: colorToCss(
+              resolution.gold > 0 ? L.color.gold : L.color.mute,
+            ),
+          },
+        )
+        .setOrigin(0.5)
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 - 190,
+          `Камни: ${resolution.stones > 0 ? '+' : ''}${resolution.stones} ◆`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.h2,
+            color: colorToCss(
+              resolution.stones > 0 ? L.color.xp : L.color.mute,
+            ),
+          },
+        )
+        .setOrigin(0.5)
+    }
 
     this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 136, 'Опыт отряда', {
