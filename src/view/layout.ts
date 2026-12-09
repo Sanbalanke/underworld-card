@@ -1,7 +1,18 @@
 export const VIEW = { W: 1920, H: 1080 } as const
 
+/** Soft shadow for labels drawn directly over scene art (UI-04). */
+export const TEXT_SHADOW = {
+  offsetX: 0,
+  offsetY: 2,
+  color: '#05030a',
+  blur: 6,
+  fill: true,
+} as const
+
 export const L = {
   margin: 32,
+  /** Small gutter between the game area and the right-side panels. */
+  edge: 12,
   gap: 16,
   headerH: 96,
   /** Inner left/right padding of the large framed panels. */
@@ -37,10 +48,8 @@ export const L = {
     focusAlpha: 0.9,
   },
   background: {
-    /** Readability scrim drawn above an optional scene background. */
-    scrimAlpha: 0.55,
-    /** Large panels stay slightly translucent so the scene reads through. */
-    panelAlpha: 0.85,
+    /** Large panels are nearly opaque so bright art never hurts readability. */
+    panelAlpha: 0.92,
   },
 } as const
 

@@ -24,7 +24,7 @@ import {
   type CollectionCell,
   type CollectionGeometry,
 } from './collectionLayout.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import { addGoalTracker } from './goalTracker.ts'
 import {
@@ -90,12 +90,14 @@ export class CollectionScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.add.text(L.margin, 70, 'Улучшение карт за камни · XP открывает порог', {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
+      shadow: TEXT_SHADOW,
     })
 
     addSceneNav(this, SCENES.collection)
@@ -106,6 +108,7 @@ export class CollectionScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.gold),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0)
     this.add
@@ -113,6 +116,7 @@ export class CollectionScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.xp),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0)
 
@@ -121,7 +125,8 @@ export class CollectionScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
-        wordWrap: { width: PANEL_X - L.margin * 2, useAdvancedWrap: true },
+        wordWrap: { width: PANEL_X - L.margin - L.edge, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
     }
   }

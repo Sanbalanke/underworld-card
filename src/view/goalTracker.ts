@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
 import { goalSlots } from '../engine/dungeonMeta.ts'
 import type { MetaState } from '../engine/meta.ts'
-import { L } from './layout.ts'
+import { L, TEXT_SHADOW } from './layout.ts'
 import { ARTIFACT_GLYPHS, ARTIFACT_LABELS, colorToCss } from './presentation.ts'
 
 export interface GoalTrackerRect {
@@ -35,6 +35,7 @@ export function addGoalTracker(
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     },
   )
 

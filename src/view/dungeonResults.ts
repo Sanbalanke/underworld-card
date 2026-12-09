@@ -25,7 +25,7 @@ export function runResultView(outcome: RunOutcome): RunResultView {
         { label: 'В меню', scene: SCENES.menu, primary: true },
         { label: 'В коллекцию', scene: SCENES.collection, primary: false },
         {
-          label: 'Новая игра',
+          label: 'Сброс прогресса',
           scene: SCENES.menu,
           primary: false,
           reset: true,

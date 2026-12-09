@@ -23,7 +23,7 @@ import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { CombatRunner } from './combatRunner.ts'
 import { EventFeed } from './eventFeed.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   FACTION_COLORS,
@@ -145,12 +145,14 @@ export class TournamentScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.add.text(L.margin, 70, subtitle, {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
+      shadow: TEXT_SHADOW,
     })
 
     const navStartX = Math.max(L.margin + 200, L.margin + titleText.width + 48)
@@ -161,6 +163,7 @@ export class TournamentScene extends Phaser.Scene {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0)
   }

@@ -5,7 +5,7 @@ import { MetaStore } from '../engine/meta.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import { colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
@@ -61,12 +61,14 @@ export class ShopScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.add.text(L.margin, 70, 'Три предложения · сток обновляется после забега', {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
+      shadow: TEXT_SHADOW,
     })
 
     addSceneNav(this, SCENES.shop)
@@ -77,6 +79,7 @@ export class ShopScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.gold),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0)
     this.add
@@ -84,6 +87,7 @@ export class ShopScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.xp),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0)
 
@@ -93,6 +97,7 @@ export class ShopScene extends Phaser.Scene {
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
         wordWrap: { width: VIEW.W - L.margin * 2, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
     }
   }
@@ -106,6 +111,7 @@ export class ShopScene extends Phaser.Scene {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
           color: colorToCss(L.color.dim),
+          shadow: TEXT_SHADOW,
         })
         .setOrigin(0.5)
       return

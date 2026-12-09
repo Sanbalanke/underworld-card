@@ -104,9 +104,10 @@ export function preloadSceneBackground(
 /**
  * Draw the full-canvas background stack for a scene. The gradient is always
  * present as a fallback; when the preloaded texture exists it is drawn as a
- * direct scene child using cover scaling, then the readability scrim and
- * vignette are layered on top. Called from `create()` every time the scene is
- * (re)entered, so the image GameObject is never cached between runs.
+ * direct scene child using cover scaling. The art stays at full brightness —
+ * readability comes from near-opaque panels and text shadows, not a scrim.
+ * Called from `create()` every time the scene is (re)entered, so the image
+ * GameObject is never cached between runs.
  */
 export function addSceneBackground(
   scene: Phaser.Scene,
@@ -121,29 +122,12 @@ export function addSceneBackground(
   if (key !== null && hasTexture) {
     addCoverImage(scene, key)
   }
-
-  scene.add
-    .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, L.background.scrimAlpha)
-    .setDepth(-99)
-
-  drawVignette(scene)
 }
 
 function drawFallbackGradient(scene: Phaser.Scene): void {
   const g = scene.add.graphics().setDepth(-101)
   g.fillGradientStyle(0x1e1833, 0x1e1833, L.color.bg, L.color.bg, 1)
   g.fillRect(0, 0, VIEW.W, VIEW.H)
-}
-
-function drawVignette(scene: Phaser.Scene): void {
-  const g = scene.add.graphics().setDepth(-99)
-  for (let i = 0; i < 10; i += 1) {
-    const inset = i * 26
-    const alpha = 0.09 - i * 0.008
-    if (alpha <= 0) break
-    g.lineStyle(56, 0x000000, alpha)
-    g.strokeRect(inset, inset, VIEW.W - inset * 2, VIEW.H - inset * 2)
-  }
 }
 
 function addCoverImage(scene: Phaser.Scene, key: string): void {

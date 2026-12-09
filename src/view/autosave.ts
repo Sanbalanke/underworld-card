@@ -1,6 +1,6 @@
 import type Phaser from 'phaser'
 import type { MetaStore } from '../engine/meta.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
 export const AUTOSAVE_LABEL = 'сохранено'
@@ -16,6 +16,7 @@ export function attachAutosaveIndicator(
       fontFamily: L.family.sans,
       fontSize: L.font.tiny,
       color: colorToCss(L.color.success),
+      shadow: TEXT_SHADOW,
     })
     .setOrigin(1, 1)
     .setAlpha(0)

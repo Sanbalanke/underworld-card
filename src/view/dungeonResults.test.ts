@@ -10,7 +10,7 @@ describe('dungeon result view', () => {
     expect(view.actions.map((action) => action.label)).toEqual([
       'В меню',
       'В коллекцию',
-      'Новая игра',
+      'Сброс прогресса',
     ])
     expect(view.actions.map((action) => action.scene)).toEqual([
       SCENES.menu,

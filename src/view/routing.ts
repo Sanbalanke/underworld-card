@@ -55,6 +55,7 @@ export type MenuActionId =
   | 'shop'
   | 'dungeon'
   | 'tournament'
+  | 'settings'
   | 'new-game'
 
 export interface MenuAction {
@@ -76,9 +77,6 @@ export function menuActions(state: MetaState): MenuAction[] {
   const bet = balance.economy.tournamentBetPerRound
 
   return [
-    { id: 'collection', label: 'Коллекция', target: SCENES.collection, note: null },
-    { id: 'shop', label: 'Магазин', target: SCENES.shop, note: null },
-    { id: 'squad', label: 'Отряд', target: SCENES.squad, note: null },
     {
       id: 'dungeon',
       label:
@@ -102,9 +100,18 @@ export function menuActions(state: MetaState): MenuAction[] {
             ? `нужно ${bet} золота`
             : `ставка ${bet}`,
     },
+    { id: 'squad', label: 'Отряд', target: SCENES.squad, note: null },
+    { id: 'collection', label: 'Коллекция', target: SCENES.collection, note: null },
+    { id: 'shop', label: 'Магазин', target: SCENES.shop, note: null },
+    {
+      id: 'settings',
+      label: 'Настройки',
+      target: null,
+      note: 'в разработке',
+    },
     {
       id: 'new-game',
-      label: 'Новая игра',
+      label: 'Сброс прогресса',
       target: null,
       note: 'сброс',
     },

@@ -20,7 +20,7 @@ export const COLLECTION_LABEL_WIDTH = 96
 export const COLLECTION_GRID_TOP = L.headerH + L.margin
 export const COLLECTION_VIEW_TOP = L.headerH
 export const COLLECTION_VIEW_BOTTOM = VIEW.H - L.margin
-export const COLLECTION_PANEL_X = VIEW.W - L.panelW
+export const COLLECTION_PANEL_X = VIEW.W - L.panelW - L.edge
 
 export type CollectionSlotKind = 'owned' | 'empty' | 'locked'
 
@@ -111,7 +111,7 @@ export function collectionGeometry(rowCount: number): CollectionGeometry {
     COLLECTION_COLUMNS * COLLECTION_CARD_W +
     (COLLECTION_COLUMNS - 1) * COLLECTION_COLUMN_GAP
   const areaLeft = L.margin + COLLECTION_LABEL_WIDTH
-  const areaRight = COLLECTION_PANEL_X - L.margin
+  const areaRight = COLLECTION_PANEL_X - L.edge
   const gridLeft = areaLeft + Math.max((areaRight - areaLeft - gridWidth) / 2, 0)
   const viewportTop = COLLECTION_VIEW_TOP
   const viewportBottom = COLLECTION_VIEW_BOTTOM
@@ -177,7 +177,7 @@ export function collectionScrollIndicator(
   maxScroll: number,
   geometry: CollectionGeometry,
 ): CollectionScrollIndicator {
-  const trackX = COLLECTION_PANEL_X - 16
+  const trackX = COLLECTION_PANEL_X - L.edge - 12
   const trackY = geometry.viewportTop + 16
   const trackWidth = 6
   const trackHeight = Math.max(geometry.viewportHeight - 32, 0)

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { L } from './layout.ts'
+import { L, TEXT_SHADOW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
 export interface OutlineButtonConfig {
@@ -22,6 +22,8 @@ export interface OutlineButtonConfig {
   /** Small right-aligned hint, used by menu actions. */
   note?: string
   noteColor?: number
+  /** Cursor shown over a disabled button, e.g. `not-allowed` for stubs. */
+  disabledCursor?: string
   parent?: Phaser.GameObjects.Container
 }
 
@@ -67,6 +69,7 @@ export function addOutlineButton(
       fontFamily: L.family.sans,
       fontSize: baseFont,
       color: colorToCss(config.textColor ?? L.color.ink),
+      shadow: TEXT_SHADOW,
     })
     .setOrigin(0.5)
 
@@ -78,6 +81,7 @@ export function addOutlineButton(
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(config.noteColor ?? L.color.mute),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(1, 0.5)
     container.add(note)
@@ -148,6 +152,7 @@ export function addOutlineButton(
     hit.removeAllListeners()
     if (enabled && !active) {
       hit.setInteractive({ useHandCursor: true })
+      if (hit.input) hit.input.cursor = 'pointer'
       hit
         .on('pointerover', () => {
           hovered = true
@@ -172,7 +177,12 @@ export function addOutlineButton(
           draw()
         })
     } else {
-      hit.disableInteractive()
+      if (config.disabledCursor !== undefined) {
+        hit.setInteractive()
+        if (hit.input) hit.input.cursor = config.disabledCursor
+      } else {
+        hit.disableInteractive()
+      }
       hovered = false
       container.setScale(1)
     }

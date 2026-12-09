@@ -3,7 +3,7 @@ import { MetaStore } from '../engine/meta.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { MENU_TITLE } from './menuLayout.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import {
   ONBOARDING_TIPS,
   completeOnboarding,
@@ -18,13 +18,13 @@ import { addOutlineButton } from './uiButton.ts'
 const BUTTON_WIDTH = 560
 const BUTTON_HEIGHT = 64
 const BUTTON_GAP = L.gap
+const BUTTON_TOP = 300
 /** Frame-less menu composition: title, centered button column, tracker below. */
-const WARNING_Y = 246
+const WARNING_Y = 232
 const CONTENT_WIDTH = 980
 /** Goal tracker block: 30px heading + 116px slots. */
 const TRACKER_HEIGHT = 146
 const TRACKER_Y = VIEW.H - L.margin * 2 - TRACKER_HEIGHT
-const CONTENT_SCRIM_KEY = 'menu-content-scrim'
 
 /**
  * Main menu and the single entry point of the meta-cycle. Routing and menu
@@ -82,41 +82,13 @@ export class MenuScene extends Phaser.Scene {
         fontSize: L.font.small,
         color: colorToCss(L.color.warning),
         wordWrap: { width: CONTENT_WIDTH - 80, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(0.5)
   }
 
   private buildBackground(): void {
     addSceneBackground(this, 'menu')
-    this.buildContentScrim()
-  }
-
-  /**
-   * Soft radial wash instead of the old framed panel. It keeps the title,
-   * buttons and goal tracker readable over busy art without drawing a box.
-   */
-  private buildContentScrim(): void {
-    if (!this.textures.exists(CONTENT_SCRIM_KEY)) {
-      const texture = this.textures.createCanvas(CONTENT_SCRIM_KEY, VIEW.W, VIEW.H)
-      if (texture !== null) {
-        const ctx = texture.context
-        const radius = VIEW.W * 0.44
-        ctx.save()
-        ctx.translate(VIEW.W / 2, VIEW.H / 2)
-        // Squash the circle into a wide ellipse that follows the canvas.
-        ctx.scale(1, VIEW.H / VIEW.W)
-        const gradient = ctx.createRadialGradient(0, 0, radius * 0.16, 0, 0, radius)
-        gradient.addColorStop(0, 'rgba(8, 6, 14, 0.58)')
-        gradient.addColorStop(0.55, 'rgba(8, 6, 14, 0.34)')
-        gradient.addColorStop(1, 'rgba(8, 6, 14, 0)')
-        ctx.fillStyle = gradient
-        ctx.fillRect(-VIEW.W / 2, -VIEW.W / 2, VIEW.W, VIEW.W)
-        ctx.restore()
-        texture.refresh()
-      }
-    }
-
-    this.add.image(VIEW.W / 2, VIEW.H / 2, CONTENT_SCRIM_KEY).setDepth(-98)
   }
 
   private buildTitle(): void {
@@ -125,17 +97,16 @@ export class MenuScene extends Phaser.Scene {
         fontFamily: L.family.serif,
         fontSize: `${MENU_TITLE.fontSize}px`,
         color: colorToCss(L.color.gold),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(0.5)
   }
 
   private buildButtons(): void {
     const actions = menuActions(this.store.state)
-    const total = actions.length * BUTTON_HEIGHT + (actions.length - 1) * BUTTON_GAP
-    const top = (VIEW.H - total) / 2
 
     actions.forEach((action, index) => {
-      const y = top + index * (BUTTON_HEIGHT + BUTTON_GAP)
+      const y = BUTTON_TOP + index * (BUTTON_HEIGHT + BUTTON_GAP)
       this.buildButton(action, y)
     })
   }
@@ -149,7 +120,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private buildButton(action: MenuAction, y: number): void {
-    const active = action.target !== null || action.id === 'new-game'
+    const enabled = action.target !== null || action.id === 'new-game'
+    const stub = action.id === 'settings'
     addOutlineButton(this, {
       x: VIEW.W / 2,
       y,
@@ -157,22 +129,86 @@ export class MenuScene extends Phaser.Scene {
       height: BUTTON_HEIGHT,
       label: action.label,
       note: action.note ?? undefined,
-      enabled: active,
-      tone: active ? L.color.dim : L.color.mute,
+      enabled,
+      tone: enabled ? L.color.dim : L.color.mute,
       fontSize: L.font.h2,
-      textColor: active ? L.color.ink : L.color.mute,
-      onClick: () => this.activate(action),
+      textColor: enabled ? L.color.ink : L.color.mute,
+      disabledCursor: stub ? 'not-allowed' : undefined,
+      onClick: stub ? undefined : () => this.activate(action),
     })
   }
 
   private activate(action: MenuAction): void {
     if (action.id === 'new-game') {
-      this.store.newGame()
-      this.scene.restart()
+      this.confirmReset()
       return
     }
 
     if (action.target !== null) this.scene.start(action.target)
+  }
+
+  /** Explicit confirmation before wiping the save from the menu. */
+  private confirmReset(): void {
+    const layer = this.add.container(0, 0).setDepth(100)
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.66)
+        .setInteractive(),
+    )
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2, 760, 320, L.color.surface2, 0.96)
+        .setStrokeStyle(2, L.color.gold),
+    )
+    layer.add(
+      this.add
+        .text(VIEW.W / 2, VIEW.H / 2 - 84, 'Сбросить прогресс?', {
+          fontFamily: L.family.serif,
+          fontSize: L.font.title,
+          color: colorToCss(L.color.gold),
+          shadow: TEXT_SHADOW,
+        })
+        .setOrigin(0.5),
+    )
+    layer.add(
+      this.add
+        .text(
+          VIEW.W / 2,
+          VIEW.H / 2 - 28,
+          'Сейв, отряд, коллекция и золото начнутся заново.',
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.body,
+            color: colorToCss(L.color.dim),
+          },
+        )
+        .setOrigin(0.5),
+    )
+
+    const cancel = addOutlineButton(this, {
+      x: VIEW.W / 2 - 130,
+      y: VIEW.H / 2 + 82,
+      width: 220,
+      height: 56,
+      label: 'Отмена',
+      fontSize: L.font.h2,
+      onClick: () => layer.destroy(true),
+    })
+    const reset = addOutlineButton(this, {
+      x: VIEW.W / 2 + 130,
+      y: VIEW.H / 2 + 82,
+      width: 220,
+      height: 56,
+      label: 'Сбросить',
+      primary: true,
+      fontSize: L.font.h2,
+      onClick: () => {
+        this.store.newGame()
+        this.scene.restart()
+      },
+    })
+    layer.add(cancel.container)
+    layer.add(reset.container)
   }
 
   private buildOnboarding(): void {

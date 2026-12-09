@@ -29,11 +29,11 @@ describe('scene routing', () => {
       .filter((target): target is (typeof SCENE_KEYS)[number] => target !== null)
 
     expect(targets).toEqual([
-      SCENES.collection,
-      SCENES.shop,
-      SCENES.squad,
       SCENES.dungeon,
       SCENES.tournament,
+      SCENES.squad,
+      SCENES.collection,
+      SCENES.shop,
     ])
 
     for (const target of targets) {
@@ -62,10 +62,18 @@ describe('main navigation', () => {
     ])
   })
 
-  it('orders menu scene buttons collection, shop, squad', () => {
+  it('orders menu buttons: run, tournament, squad, collection, shop, settings, reset', () => {
     const ids = menuActions(createNewGame()).map((action) => action.id)
 
-    expect(ids.slice(0, 3)).toEqual(['collection', 'shop', 'squad'])
+    expect(ids).toEqual([
+      'dungeon',
+      'tournament',
+      'squad',
+      'collection',
+      'shop',
+      'settings',
+      'new-game',
+    ])
   })
 
   it('keeps combat out of the tabs but reachable as a debug sandbox', () => {

@@ -13,7 +13,7 @@ import {
 import { FACTIONS, type Card, type CombatClass, type Faction } from '../engine/types.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   CLASS_GLYPHS,
@@ -31,10 +31,11 @@ const SLOT_W = L.cardW * SLOT_SCALE
 const SLOT_H = L.cardH * SLOT_SCALE
 const COLUMN_GAP = L.gap * 2
 const GRID_TOP = L.headerH + 70
-const PANEL_X = VIEW.W - L.panelW
+const PANEL_X = VIEW.W - L.panelW - L.edge
 const PANEL_MID = PANEL_X + L.panelW / 2
 const PANEL_X0 = PANEL_X + L.margin
 const PANEL_W = L.panelW - L.margin * 2
+const GAME_W = VIEW.W - L.panelW - L.edge * 2
 const COLLECTION_TOP = 380
 const ROW_H = 46
 const MAX_ROWS = 10
@@ -89,6 +90,7 @@ export class SquadScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.add.text(
@@ -99,6 +101,7 @@ export class SquadScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
+        shadow: TEXT_SHADOW,
       },
     )
 
@@ -109,7 +112,8 @@ export class SquadScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
-        wordWrap: { width: PANEL_X - L.margin * 2, useAdvancedWrap: true },
+        wordWrap: { width: PANEL_X - L.margin - L.edge, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
     }
   }
@@ -323,7 +327,7 @@ export class SquadScene extends Phaser.Scene {
     )
     const gridWidth =
       groups.length * SLOT_W + (groups.length - 1) * COLUMN_GAP
-    const gridLeft = L.margin + (PANEL_X - L.margin - gridWidth) / 2
+    const gridLeft = L.edge + (GAME_W - gridWidth) / 2
     const maxRows = Math.max(
       ...groups.map((cls) => SQUAD_SLOT_CLASSES.filter((slot) => slot === cls).length),
     )

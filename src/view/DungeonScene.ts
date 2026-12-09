@@ -47,7 +47,7 @@ import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { CombatRunner } from './combatRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { EventFeed } from './eventFeed.ts'
-import { L, VIEW } from './layout.ts'
+import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
@@ -73,14 +73,15 @@ import { addOutlineButton } from './uiButton.ts'
 const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
 const CARD_H = L.cardH * CARD_SCALE
-const PANEL_X = VIEW.W - L.panelW
+const PANEL_X = VIEW.W - L.panelW - L.edge
 const PANEL_MID = PANEL_X + L.panelW / 2
 const ROSTER_COLUMNS = 4
 const GRID_GAP = 36
 const ROW_GAP = 104
 const GRID_TOP = 180
 const GRID_WIDTH = (ROSTER_COLUMNS + 1) * CARD_W + ROSTER_COLUMNS * GRID_GAP
-const GRID_LEFT = L.margin + (PANEL_X - L.margin * 2 - GRID_WIDTH) / 2
+const GAME_W = VIEW.W - L.panelW - L.edge * 2
+const GRID_LEFT = L.edge + (GAME_W - GRID_WIDTH) / 2
 const DUEL_SCALE = 0.9
 const DUEL_RESULT_DELAY_MS = 500
 
@@ -191,12 +192,14 @@ export class DungeonScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.add.text(L.margin, 70, subtitle, {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
+      shadow: TEXT_SHADOW,
     })
 
     // Keep the shared tab order in its usual spot, but slide it right when a
@@ -213,6 +216,7 @@ export class DungeonScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
+        shadow: TEXT_SHADOW,
       })
       this.textButton(L.margin + 130, 190, 260, 56, 'В отряд', 'squad', true)
       return
@@ -222,6 +226,7 @@ export class DungeonScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
 
     this.definitions.forEach((definition, index) => {
@@ -233,7 +238,9 @@ export class DungeonScene extends Phaser.Scene {
     const width = 400
     const height = 320
     const gap = 30
-    const x = L.margin + index * (width + gap)
+    const total = this.definitions.length * width + (this.definitions.length - 1) * gap
+    const startX = L.edge + (GAME_W - total) / 2
+    const x = startX + index * (width + gap)
     const y = 190
     const boss = this.cards.find((card) => card.id === definition.boss.cardId)
     const levels = definition.rounds.map((round) => round.level)
@@ -326,11 +333,13 @@ export class DungeonScene extends Phaser.Scene {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
+      shadow: TEXT_SHADOW,
     })
     this.add.text(L.margin, 133, 'Клик по доступной карте отправляет её в бой', {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
+      shadow: TEXT_SHADOW,
     })
 
     const regular = run.dungeon.cards.filter((card) => !card.isBoss)
@@ -421,6 +430,7 @@ export class DungeonScene extends Phaser.Scene {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(color),
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(0.5)
     const width = Math.max(text.width + 24, 64)
@@ -448,6 +458,7 @@ export class DungeonScene extends Phaser.Scene {
           color: colorToCss(L.color.mute),
           align: 'center',
           wordWrap: { width, useAdvancedWrap: true },
+          shadow: TEXT_SHADOW,
         })
         .setOrigin(0.5, 0)
       return neutral.height
@@ -464,6 +475,7 @@ export class DungeonScene extends Phaser.Scene {
         color: colorToCss(L.color.matrixStrong),
         align: 'center',
         wordWrap: { width, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(0.5, 0)
     const weakText = this.add
@@ -473,6 +485,7 @@ export class DungeonScene extends Phaser.Scene {
         color: colorToCss(L.color.matrixWeak),
         align: 'center',
         wordWrap: { width, useAdvancedWrap: true },
+        shadow: TEXT_SHADOW,
       })
       .setOrigin(0.5, 0)
 
