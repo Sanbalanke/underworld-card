@@ -18,6 +18,35 @@ const urlFor = (name: SceneBackgroundName): string =>
 
 const BACKGROUND_KEY_PREFIX = 'scene-bg-'
 
+const BACKDROP_ID = 'bg-backdrop'
+
+/** Matches the in-canvas fallback: deep plum at the top into the page base. */
+const BACKDROP_FALLBACK =
+  'linear-gradient(180deg, #1e1833 0%, #0d0a14 100%)'
+
+/**
+ * Keep the fixed DOM layer behind the canvas on the same scene background as
+ * the canvas itself. Scale.FIT letterboxes the 16:9 canvas inside other window
+ * shapes; painting the same image on this layer makes those bands show the
+ * continuation of the scene instead of the black page background.
+ *
+ * The gradient stays as a second background layer so a missing file degrades
+ * to the same plum fallback as `drawFallbackGradient()` rather than to black.
+ */
+function syncPageBackdrop(
+  name: SceneBackgroundName | null,
+  hasTexture: boolean,
+): void {
+  const element = document.getElementById(BACKDROP_ID)
+  if (element === null) return
+
+  element.style.backgroundImage =
+    name !== null && hasTexture
+      ? `url("${urlFor(name)}"), ${BACKDROP_FALLBACK}`
+      : BACKDROP_FALLBACK
+  element.dataset.scene = name ?? 'fallback'
+}
+
 type PatchedProcessError = (() => void) & { __sceneBackgroundPatched?: boolean }
 
 /**
@@ -83,13 +112,14 @@ export function addSceneBackground(
   scene: Phaser.Scene,
   name: SceneBackgroundName | null,
 ): void {
+  const key = name !== null ? keyFor(name) : null
+  const hasTexture = key !== null && scene.textures.exists(key)
+
+  syncPageBackdrop(name, hasTexture)
   drawFallbackGradient(scene)
 
-  if (name !== null) {
-    const key = keyFor(name)
-    if (scene.textures.exists(key)) {
-      addCoverImage(scene, key)
-    }
+  if (key !== null && hasTexture) {
+    addCoverImage(scene, key)
   }
 
   scene.add

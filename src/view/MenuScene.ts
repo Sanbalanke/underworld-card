@@ -2,9 +2,8 @@ import Phaser from 'phaser'
 import { MetaStore } from '../engine/meta.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
-import { MENU_PANEL, MENU_SUBTITLE, MENU_TITLE, menuPanelRect } from './menuLayout.ts'
+import { MENU_TITLE } from './menuLayout.ts'
 import { L, VIEW } from './layout.ts'
-import { addSceneNav } from './navBar.ts'
 import {
   ONBOARDING_TIPS,
   completeOnboarding,
@@ -18,8 +17,14 @@ import { addOutlineButton } from './uiButton.ts'
 
 const BUTTON_WIDTH = 560
 const BUTTON_HEIGHT = 64
-const BUTTON_GAP = 18
-const BUTTON_TOP = 300
+const BUTTON_GAP = L.gap
+/** Frame-less menu composition: title, centered button column, tracker below. */
+const WARNING_Y = 246
+const CONTENT_WIDTH = 980
+/** Goal tracker block: 30px heading + 116px slots. */
+const TRACKER_HEIGHT = 146
+const TRACKER_Y = VIEW.H - L.margin * 2 - TRACKER_HEIGHT
+const CONTENT_SCRIM_KEY = 'menu-content-scrim'
 
 /**
  * Main menu and the single entry point of the meta-cycle. Routing and menu
@@ -42,7 +47,6 @@ export class MenuScene extends Phaser.Scene {
 
     this.buildBackground()
     this.buildTitle()
-    addSceneNav(this, SCENES.menu)
     this.buildButtons()
     this.buildGoalTracker()
     this.buildWarning()
@@ -73,28 +77,46 @@ export class MenuScene extends Phaser.Scene {
     if (!this.store.warning) return
 
     this.add
-      .text(VIEW.W / 2, 246, this.store.warning, {
+      .text(VIEW.W / 2, WARNING_Y, this.store.warning, {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.warning),
-        wordWrap: { width: MENU_PANEL.width - 80, useAdvancedWrap: true },
+        wordWrap: { width: CONTENT_WIDTH - 80, useAdvancedWrap: true },
       })
       .setOrigin(0.5)
   }
 
   private buildBackground(): void {
     addSceneBackground(this, 'menu')
-    const panel = menuPanelRect()
-    this.add
-      .rectangle(
-        panel.x + panel.width / 2,
-        panel.y + panel.height / 2,
-        MENU_PANEL.width,
-        MENU_PANEL.height,
-        L.color.surface,
-        L.background.panelAlpha,
-      )
-      .setStrokeStyle(2, L.color.line)
+    this.buildContentScrim()
+  }
+
+  /**
+   * Soft radial wash instead of the old framed panel. It keeps the title,
+   * buttons and goal tracker readable over busy art without drawing a box.
+   */
+  private buildContentScrim(): void {
+    if (!this.textures.exists(CONTENT_SCRIM_KEY)) {
+      const texture = this.textures.createCanvas(CONTENT_SCRIM_KEY, VIEW.W, VIEW.H)
+      if (texture !== null) {
+        const ctx = texture.context
+        const radius = VIEW.W * 0.44
+        ctx.save()
+        ctx.translate(VIEW.W / 2, VIEW.H / 2)
+        // Squash the circle into a wide ellipse that follows the canvas.
+        ctx.scale(1, VIEW.H / VIEW.W)
+        const gradient = ctx.createRadialGradient(0, 0, radius * 0.16, 0, 0, radius)
+        gradient.addColorStop(0, 'rgba(8, 6, 14, 0.58)')
+        gradient.addColorStop(0.55, 'rgba(8, 6, 14, 0.34)')
+        gradient.addColorStop(1, 'rgba(8, 6, 14, 0)')
+        ctx.fillStyle = gradient
+        ctx.fillRect(-VIEW.W / 2, -VIEW.W / 2, VIEW.W, VIEW.W)
+        ctx.restore()
+        texture.refresh()
+      }
+    }
+
+    this.add.image(VIEW.W / 2, VIEW.H / 2, CONTENT_SCRIM_KEY).setDepth(-98)
   }
 
   private buildTitle(): void {
@@ -105,31 +127,24 @@ export class MenuScene extends Phaser.Scene {
         color: colorToCss(L.color.gold),
       })
       .setOrigin(0.5)
-
-    this.add
-      .text(VIEW.W / 2, MENU_SUBTITLE.y, 'Мета-цикл: отряд, коллекция, магазин и подземелья', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.dim),
-      })
-      .setOrigin(0.5)
   }
 
   private buildButtons(): void {
     const actions = menuActions(this.store.state)
+    const total = actions.length * BUTTON_HEIGHT + (actions.length - 1) * BUTTON_GAP
+    const top = (VIEW.H - total) / 2
 
     actions.forEach((action, index) => {
-      const y = BUTTON_TOP + index * (BUTTON_HEIGHT + BUTTON_GAP)
+      const y = top + index * (BUTTON_HEIGHT + BUTTON_GAP)
       this.buildButton(action, y)
     })
   }
 
   private buildGoalTracker(): void {
-    const panel = menuPanelRect()
     addGoalTracker(this, this.store.state, {
-      x: panel.x + 80,
-      y: 790,
-      width: panel.width - 160,
+      x: (VIEW.W - CONTENT_WIDTH) / 2,
+      y: TRACKER_Y,
+      width: CONTENT_WIDTH,
     })
   }
 
