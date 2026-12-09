@@ -13,10 +13,10 @@
         overflow: hidden;
       }
       /*
-       * Full-window continuation of the active scene background. Scale.FIT
-       * letterboxes the 1920x1080 canvas inside non-16:9 windows; this layer
-       * sits behind the canvas so those bands show the scene art (or the same
-       * gradient fallback) instead of black.
+       * Single background layer for the entire app. The Phaser canvas is
+       * transparent and Scale.FIT only scales the UI; this fixed layer paints
+       * the scene image (or the gradient fallback) across the whole window,
+       * including the letterbox bands around the 1920x1080 game frame.
        */
       #bg-backdrop {
         position: fixed;

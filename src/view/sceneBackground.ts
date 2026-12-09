@@ -1,5 +1,4 @@
 import Phaser from 'phaser'
-import { L, VIEW } from './layout.ts'
 
 export type SceneBackgroundName =
   | 'menu'
@@ -20,18 +19,18 @@ const BACKGROUND_KEY_PREFIX = 'scene-bg-'
 
 const BACKDROP_ID = 'bg-backdrop'
 
-/** Matches the in-canvas fallback: deep plum at the top into the page base. */
+/** Page fallback under the optional scene image. */
 const BACKDROP_FALLBACK =
   'linear-gradient(180deg, #1e1833 0%, #0d0a14 100%)'
 
 /**
- * Keep the fixed DOM layer behind the canvas on the same scene background as
- * the canvas itself. Scale.FIT letterboxes the 16:9 canvas inside other window
- * shapes; painting the same image on this layer makes those bands show the
- * continuation of the scene instead of the black page background.
+ * Point the fixed DOM layer behind the transparent canvas at the active scene
+ * background. This layer is the single visual background source: CSS `cover`
+ * handles any window shape, including the bands Scale.FIT leaves around the
+ * 1920x1080 game frame.
  *
  * The gradient stays as a second background layer so a missing file degrades
- * to the same plum fallback as `drawFallbackGradient()` rather than to black.
+ * to a plum fallback rather than to black.
  */
 function syncPageBackdrop(
   name: SceneBackgroundName | null,
@@ -84,10 +83,10 @@ function muteOptionalBackgroundErrors(): void {
 muteOptionalBackgroundErrors()
 
 /**
- * Queue an optional scene background in `preload()`. Phaser keeps textures in
- * the global TextureManager, so the same file is only downloaded once; if a
- * file is missing the failed key is retried on the next scene entry and the
- * scene simply renders the gradient fallback.
+ * Queue an optional scene background in `preload()`. It is only an existence
+ * probe now: the canvas is transparent and never draws the texture. Keeping the
+ * probe means the CSS backdrop never requests a missing file; a missing file
+ * silently falls back to the gradient and is retried on the next scene entry.
  */
 export function preloadSceneBackground(
   scene: Phaser.Scene,
@@ -102,12 +101,9 @@ export function preloadSceneBackground(
 }
 
 /**
- * Draw the full-canvas background stack for a scene. The gradient is always
- * present as a fallback; when the preloaded texture exists it is drawn as a
- * direct scene child using cover scaling. The art stays at full brightness —
- * readability comes from near-opaque panels and text shadows, not a scrim.
- * Called from `create()` every time the scene is (re)entered, so the image
- * GameObject is never cached between runs.
+ * Point the DOM backdrop at the scene background. The canvas itself is
+ * transparent, so there is exactly one rendered background layer. CSS `cover`
+ * fills the whole window and its letterbox bands without any scale math.
  */
 export function addSceneBackground(
   scene: Phaser.Scene,
@@ -117,30 +113,4 @@ export function addSceneBackground(
   const hasTexture = key !== null && scene.textures.exists(key)
 
   syncPageBackdrop(name, hasTexture)
-  drawFallbackGradient(scene)
-
-  if (key !== null && hasTexture) {
-    addCoverImage(scene, key)
-  }
-}
-
-function drawFallbackGradient(scene: Phaser.Scene): void {
-  const g = scene.add.graphics().setDepth(-101)
-  g.fillGradientStyle(0x1e1833, 0x1e1833, L.color.bg, L.color.bg, 1)
-  g.fillRect(0, 0, VIEW.W, VIEW.H)
-}
-
-function addCoverImage(scene: Phaser.Scene, key: string): void {
-  const texture = scene.textures.get(key)
-  const imageWidth = texture.source[0]?.width || VIEW.W
-  const imageHeight = texture.source[0]?.height || VIEW.H
-  // COVER: fill 1920x1080 edge-to-edge and crop the excess. Never use
-  // fit/contain here, otherwise non-16:9 sources leave letterbox bars.
-  const scale = Math.max(VIEW.W / imageWidth, VIEW.H / imageHeight)
-
-  scene.add
-    .image(VIEW.W / 2, VIEW.H / 2, key)
-    .setOrigin(0.5)
-    .setScale(scale)
-    .setDepth(-100)
 }

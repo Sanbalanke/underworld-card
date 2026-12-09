@@ -15,6 +15,7 @@ import {
 import { addSceneNav } from './navBar.ts'
 import { summarizeCombat } from './results.ts'
 import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
+import { addSceneBackground } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 1.1
@@ -48,6 +49,7 @@ export class CombatScene extends Phaser.Scene {
   create(): void {
     this.runner = null
     this.resultShown = false
+    addSceneBackground(this, null)
 
     const demo = createDemoFight()
     this.names = { player: demo.player.name, enemy: demo.enemy.name }

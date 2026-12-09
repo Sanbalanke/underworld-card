@@ -6,8 +6,7 @@ import { MenuScene } from './view/MenuScene.ts'
 import { ShopScene } from './view/ShopScene.ts'
 import { SquadScene } from './view/SquadScene.ts'
 import { TournamentScene } from './view/TournamentScene.ts'
-import { L, VIEW } from './view/layout.ts'
-import { colorToCss } from './view/presentation.ts'
+import { VIEW } from './view/layout.ts'
 import { resolveScene } from './view/routing.ts'
 
 const sceneMap = {
@@ -39,7 +38,7 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'app',
   width: VIEW.W,
   height: VIEW.H,
-  backgroundColor: colorToCss(L.color.bg),
+  transparent: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
