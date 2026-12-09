@@ -65,6 +65,7 @@ import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
   addSceneBackground,
+  preloadSceneBackground,
   type SceneBackgroundName,
 } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
@@ -93,6 +94,14 @@ interface DuelView {
   highlights: Record<Side, Phaser.GameObjects.Rectangle>
 }
 
+/** Map the saved run's dungeon id to its optional background asset. */
+function dungeonBackground(run: MetaRun | null): SceneBackgroundName {
+  const id = run?.kind === 'dungeon' ? run.dungeonId : undefined
+  if (id === 'sunken-temple') return 'dungeon2'
+  if (id === 'abyss-throne') return 'dungeon3'
+  return 'dungeon1'
+}
+
 /**
  * Dungeon meta-cycle view. Round resolution, rewards and XP live in
  * `dungeonMeta.ts`; this scene only renders the run and forwards decisions to
@@ -106,15 +115,26 @@ export class DungeonScene extends Phaser.Scene {
   private resolution: RunResolution | null = null
   private duel: DuelView | null = null
   private busy = false
+  private bgName: SceneBackgroundName = 'dungeon1'
 
   constructor() {
     super(SCENES.dungeon)
   }
 
+  init(): void {
+    // Load the save once here: `preload` needs the run's dungeon id, and
+    // `create` reuses the same MetaStore so a reset warning is not consumed twice.
+    this.store = MetaStore.load()
+    this.bgName = dungeonBackground(this.store.state.run)
+  }
+
+  preload(): void {
+    preloadSceneBackground(this, this.bgName)
+  }
+
   create(): void {
     this.cards = loadCards()
     this.definitions = loadDungeonDefinitions(this.cards)
-    this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
     this.busy = false
     this.duel = null
@@ -163,10 +183,7 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private backgroundName(): SceneBackgroundName {
-    const id = this.run?.dungeonId
-    if (id === 'sunken-temple') return 'dungeon2'
-    if (id === 'abyss-throne') return 'dungeon3'
-    return 'dungeon1'
+    return dungeonBackground(this.run)
   }
 
   private buildHeader(title: string, subtitle: string): void {

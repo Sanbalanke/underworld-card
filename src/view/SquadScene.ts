@@ -23,7 +23,7 @@ import {
   colorToCss,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
-import { addSceneBackground } from './sceneBackground.ts'
+import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const SLOT_SCALE = L.squadCardScale
@@ -58,6 +58,10 @@ export class SquadScene extends Phaser.Scene {
 
   constructor() {
     super(SCENES.squad)
+  }
+
+  preload(): void {
+    preloadSceneBackground(this, 'squad')
   }
 
   create(): void {

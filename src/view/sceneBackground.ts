@@ -11,14 +11,73 @@ export type SceneBackgroundName =
   | 'dungeon3'
   | 'tournament'
 
-const BG_STATUS = new Map<string, 'loading' | 'ready' | 'missing'>()
-
 const keyFor = (name: SceneBackgroundName): string => `scene-bg-${name}`
 
+const urlFor = (name: SceneBackgroundName): string =>
+  `${import.meta.env.BASE_URL}bg/${name}.png`
+
+const BACKGROUND_KEY_PREFIX = 'scene-bg-'
+
+type PatchedProcessError = (() => void) & { __sceneBackgroundPatched?: boolean }
+
 /**
- * Optional full-scene background. The gradient and scrim are always drawn so a
- * missing `public/bg/<name>.png` never breaks a scene; when the file exists it
- * is loaded behind the scrim and panels.
+ * `load.image` reports a missing file through `File.onProcessError`, which also
+ * writes a console error. Missing optional backgrounds are expected and handled
+ * by the gradient fallback, so mute only that log line for our keys while
+ * leaving Phaser's loader error bookkeeping untouched.
+ */
+function muteOptionalBackgroundErrors(): void {
+  const proto = Phaser.Loader.File.prototype as unknown as {
+    onProcessError: PatchedProcessError
+  }
+  const original = proto.onProcessError
+  if (original.__sceneBackgroundPatched) return
+
+  const patched: PatchedProcessError = function (this: Phaser.Loader.File) {
+    if (this.key.startsWith(BACKGROUND_KEY_PREFIX)) {
+      const error = console.error
+      console.error = () => undefined
+      try {
+        original.call(this)
+      } finally {
+        console.error = error
+      }
+      return
+    }
+
+    original.call(this)
+  }
+
+  patched.__sceneBackgroundPatched = true
+  proto.onProcessError = patched
+}
+
+muteOptionalBackgroundErrors()
+
+/**
+ * Queue an optional scene background in `preload()`. Phaser keeps textures in
+ * the global TextureManager, so the same file is only downloaded once; if a
+ * file is missing the failed key is retried on the next scene entry and the
+ * scene simply renders the gradient fallback.
+ */
+export function preloadSceneBackground(
+  scene: Phaser.Scene,
+  name: SceneBackgroundName | null,
+): void {
+  if (name === null) return
+
+  const key = keyFor(name)
+  if (scene.textures.exists(key)) return
+
+  scene.load.image(key, urlFor(name))
+}
+
+/**
+ * Draw the full-canvas background stack for a scene. The gradient is always
+ * present as a fallback; when the preloaded texture exists it is drawn as a
+ * direct scene child using cover scaling, then the readability scrim and
+ * vignette are layered on top. Called from `create()` every time the scene is
+ * (re)entered, so the image GameObject is never cached between runs.
  */
 export function addSceneBackground(
   scene: Phaser.Scene,
@@ -30,26 +89,24 @@ export function addSceneBackground(
     const key = keyFor(name)
     if (scene.textures.exists(key)) {
       addCoverImage(scene, key)
-    } else if (BG_STATUS.get(key) !== 'missing') {
-      void loadBackground(scene, name, key)
     }
   }
 
   scene.add
     .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, L.background.scrimAlpha)
-    .setDepth(-2000)
+    .setDepth(-99)
 
   drawVignette(scene)
 }
 
 function drawFallbackGradient(scene: Phaser.Scene): void {
-  const g = scene.add.graphics().setDepth(-3000)
+  const g = scene.add.graphics().setDepth(-101)
   g.fillGradientStyle(0x1e1833, 0x1e1833, L.color.bg, L.color.bg, 1)
   g.fillRect(0, 0, VIEW.W, VIEW.H)
 }
 
 function drawVignette(scene: Phaser.Scene): void {
-  const g = scene.add.graphics().setDepth(-1900)
+  const g = scene.add.graphics().setDepth(-99)
   for (let i = 0; i < 10; i += 1) {
     const inset = i * 26
     const alpha = 0.09 - i * 0.008
@@ -60,48 +117,16 @@ function drawVignette(scene: Phaser.Scene): void {
 }
 
 function addCoverImage(scene: Phaser.Scene, key: string): void {
-  if (!scene.sys.isActive()) return
-
-  const source = scene.textures.get(key).getSourceImage() as HTMLImageElement
-  const imageWidth = source.width || VIEW.W
-  const imageHeight = source.height || VIEW.H
+  const texture = scene.textures.get(key)
+  const imageWidth = texture.source[0]?.width || VIEW.W
+  const imageHeight = texture.source[0]?.height || VIEW.H
+  // COVER: fill 1920x1080 edge-to-edge and crop the excess. Never use
+  // fit/contain here, otherwise non-16:9 sources leave letterbox bars.
   const scale = Math.max(VIEW.W / imageWidth, VIEW.H / imageHeight)
 
   scene.add
     .image(VIEW.W / 2, VIEW.H / 2, key)
+    .setOrigin(0.5)
     .setScale(scale)
-    .setDepth(-2500)
-}
-
-async function loadBackground(
-  scene: Phaser.Scene,
-  name: SceneBackgroundName,
-  key: string,
-): Promise<void> {
-  BG_STATUS.set(key, 'loading')
-  const url = `${import.meta.env.BASE_URL}bg/${name}.png`
-
-  try {
-    const response = await fetch(url, { method: 'HEAD' })
-    if (!response.ok) {
-      BG_STATUS.set(key, 'missing')
-      return
-    }
-  } catch {
-    BG_STATUS.set(key, 'missing')
-    return
-  }
-
-  const image = new Image()
-  image.onload = () => {
-    BG_STATUS.set(key, 'ready')
-    if (!scene.textures.exists(key)) {
-      scene.textures.addImage(key, image)
-    }
-    addCoverImage(scene, key)
-  }
-  image.onerror = () => {
-    BG_STATUS.set(key, 'missing')
-  }
-  image.src = url
+    .setDepth(-100)
 }

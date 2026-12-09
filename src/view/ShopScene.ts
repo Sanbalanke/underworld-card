@@ -9,7 +9,7 @@ import { L, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import { colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
-import { addSceneBackground } from './sceneBackground.ts'
+import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.78
@@ -35,6 +35,10 @@ export class ShopScene extends Phaser.Scene {
 
   constructor() {
     super(SCENES.shop)
+  }
+
+  preload(): void {
+    preloadSceneBackground(this, 'shop')
   }
 
   create(): void {

@@ -13,7 +13,7 @@ import {
 import { colorToCss } from './presentation.ts'
 import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addGoalTracker } from './goalTracker.ts'
-import { addSceneBackground } from './sceneBackground.ts'
+import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const BUTTON_WIDTH = 560
@@ -30,6 +30,10 @@ export class MenuScene extends Phaser.Scene {
 
   constructor() {
     super(SCENES.menu)
+  }
+
+  preload(): void {
+    preloadSceneBackground(this, 'menu')
   }
 
   create(): void {
