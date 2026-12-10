@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { CollectionScene } from './view/CollectionScene.ts'
 import { CombatScene } from './view/CombatScene.ts'
-import { DungeonScene } from './view/DungeonScene.ts'
+import { MapScene } from './view/MapScene.ts'
 import { MenuScene } from './view/MenuScene.ts'
 import { ShopScene } from './view/ShopScene.ts'
 import { SquadScene } from './view/SquadScene.ts'
@@ -14,7 +14,7 @@ const sceneMap = {
   combat: CombatScene,
   collection: CollectionScene,
   squad: SquadScene,
-  dungeon: DungeonScene,
+  dungeon: MapScene,
   shop: ShopScene,
   tournament: TournamentScene,
 } as const
@@ -26,7 +26,7 @@ const allScenes = [
   CombatScene,
   CollectionScene,
   SquadScene,
-  DungeonScene,
+  MapScene,
   ShopScene,
   TournamentScene,
 ]

@@ -114,8 +114,15 @@ export interface ArtifactsConfig {
 export interface EconomyConfig {
   startGold: number
   dungeonGoldPerRound: number[]
+  /**
+   * Legacy linear-run milestones. The node-map run no longer reads this:
+   * stones now come from chest and boss nodes only (DUN-02).
+   */
   dungeonStoneRounds: number[]
   stonePerMilestone: number
+  /** Chest node reward (DUN-02). */
+  chestGold: number
+  chestStone: number
   bossGoldBonus: number
   bossStoneBonus: number
   swapRandomCost: number
@@ -155,6 +162,34 @@ export interface DungeonConfig {
   rotation: string
 }
 
+/** Density range for one dungeon's random normal columns. */
+export interface NodeMapDensity {
+  min: number
+  max: number
+}
+
+/** Seeded node-map generation and event rules (DUN-02). */
+export interface NodeMapConfig {
+  columns: number
+  chestColumn: number
+  /** Column where the chest-or-trap branch sits. */
+  branchColumn: number
+  bossColumn: number
+  minSkipColumn: number
+  skip: number
+  /** Explicit +2 sources: 4→6, 6→8, 7→9. */
+  skipSources: number[]
+  minOutgoing: number
+  maxOutgoing: number
+  skipChance: number
+  branchChestChance: number
+  enemyShare: number
+  trapInit: number[]
+  trapChancePerPointPercent: number
+  trapDamagePercentPerColumn: number
+  density: NodeMapDensity[]
+}
+
 /** Campaign goal: one signature artifact per dungeon, all three to win. */
 export interface GoalConfig {
   dungeonArtifacts: Record<DungeonArtifactKey, string>
@@ -176,6 +211,7 @@ export interface Balance {
   starter: StarterConfig
   tournament: TournamentConfig
   dungeon: DungeonConfig
+  nodeMap: NodeMapConfig
 }
 
 /** Single source of every game number. Compile-time checked against balance.json. */

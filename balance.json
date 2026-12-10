@@ -57,6 +57,8 @@
     "dungeonGoldPerRound": [15, 35],
     "dungeonStoneRounds": [5, 9],
     "stonePerMilestone": 1,
+    "chestGold": 33,
+    "chestStone": 1,
     "bossGoldBonus": 50,
     "bossStoneBonus": 1,
     "swapRandomCost": 50,
@@ -119,5 +121,27 @@
     "healInsideDungeon": false,
     "evacuateAfterRound": 9,
     "rotation": "benchedUntilAllOthersFought"
+  },
+  "nodeMap": {
+    "columns": 11,
+    "chestColumn": 5,
+    "branchColumn": 9,
+    "bossColumn": 10,
+    "minSkipColumn": 4,
+    "skip": 2,
+    "skipSources": [4, 6, 7],
+    "minOutgoing": 1,
+    "maxOutgoing": 3,
+    "skipChance": 0.5,
+    "branchChestChance": 0.5,
+    "enemyShare": 0.65,
+    "trapInit": [4, 7],
+    "trapChancePerPointPercent": 10,
+    "trapDamagePercentPerColumn": 10,
+    "density": [
+      { "min": 1, "max": 3 },
+      { "min": 2, "max": 4 },
+      { "min": 3, "max": 5 }
+    ]
   }
 }

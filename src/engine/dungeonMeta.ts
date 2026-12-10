@@ -13,6 +13,13 @@ import {
   type PreparedDungeonRound,
 } from './dungeon.ts'
 import { restockShop } from './economy.ts'
+import {
+  canEvacuateFrom,
+  generateDungeonGraph,
+  graphOutcome,
+  type GraphRunState,
+  type RunLedger,
+} from './graphMeta.ts'
 import { createMetaRun, MetaStore, type MetaRun, type MetaState } from './meta.ts'
 import { applyRunXp, type RunOutcome, type RunXpDelta } from './progression.ts'
 import { mulberry32 } from './rng.ts'
@@ -347,6 +354,69 @@ export function startRun(
   return createMetaRun(dungeon, 'dungeon', definition.id)
 }
 
+export type GraphRun = MetaRun & GraphRunState
+
+/** True when the saved dungeon run owns a DUN-02 graph snapshot. */
+export function isGraphRun(run: MetaRun): run is GraphRun {
+  return (
+    run.graph !== undefined &&
+    run.currentNode !== undefined &&
+    run.visited !== undefined &&
+    run.ledger !== undefined
+  )
+}
+
+/**
+ * Starts a DUN-02 node-map run. The graph is generated from the run seed and
+ * serialized into the run snapshot together with the entrance, visited list
+ * and an empty ledger.
+ */
+export function startGraphRun(
+  squadInstances: readonly RunCard[],
+  dungeonId: string,
+  options: StartRunOptions = {},
+): MetaRun {
+  const definitions = loadDungeonDefinitions()
+  const definition = dungeonDefinition(dungeonId)
+  const index = definitions.findIndex((entry) => entry.id === dungeonId)
+  const density =
+    balance.nodeMap.density[index] ?? balance.nodeMap.density[0]
+
+  if (!density) throw new Error('node-map: no density configured')
+
+  const cards = loadCards()
+  const seed = options.seed ?? definition.seed
+  // Mix the dungeon order into the graph seed so two runs with the same
+  // custom seed still get different maps for different dungeons.
+  const graphSeed = seed + index
+  const graph = generateDungeonGraph({
+    seed: graphSeed,
+    density,
+    enemies: definition.rounds.map((enemy) => enemyCombatant(enemy, cards)),
+    boss: enemyCombatant(definition.boss, cards),
+  })
+
+  const dungeon = createDungeon([...squadInstances], {
+    seed,
+    artifacts: options.artifacts ?? [],
+    playerTraits: options.playerTraits,
+    bossFaction: dungeonBossFaction(definition, cards),
+  })
+  const entrance = graph.nodes.find((node) => node.type === 'entrance')
+  if (!entrance) throw new Error('node-map: generated graph has no entrance')
+
+  const run = createMetaRun(dungeon, 'dungeon', definition.id) as GraphRun
+  const ledger: RunLedger = { gold: 0, stones: 0 }
+  run.graph = graph
+  run.currentNode = entrance.id
+  run.visited = [entrance.id]
+  run.ledger = ledger
+  run.round = 1
+  run.dungeon.round = 1
+
+  return run
+}
+
 /** Deterministic gold for one won round, from `dungeonGoldPerRound`. */
 export function roundGold(seed: number, round: number): number {
   const [min, max] = balance.economy.dungeonGoldPerRound
@@ -400,6 +470,10 @@ export function stonesEarned(run: MetaRun, outcome: RunOutcome): number {
  * the boss is treated as failed, even if some cards technically survived.
  */
 export function runOutcome(run: MetaRun): RunOutcome | null {
+  // The node-map layer owns its own failure test: a wipe or a boss node with
+  // no living boss card. Victory is resolved immediately by the map scene.
+  if (isGraphRun(run)) return graphOutcome(run)
+
   const cleared = run.dungeon.results.some(
     (result) =>
       result.round === balance.dungeon.bossRound && result.winner === 'player',
@@ -423,6 +497,7 @@ export function runOutcome(run: MetaRun): RunOutcome | null {
 
 export function canEvacuate(run: MetaRun): boolean {
   if (runOutcome(run) !== null) return false
+  if (isGraphRun(run)) return canEvacuateFrom(run)
   return run.dungeon.results.some(
     (result) => result.round >= balance.dungeon.evacuateAfterRound,
   )
@@ -456,8 +531,19 @@ export function resolveRun(
   run: MetaRun,
   outcome: RunOutcome,
 ): RunResolution {
-  const gold = outcome === 'failed' ? 0 : goldEarned(run)
-  const stones = stonesEarned(run, outcome)
+  const graphRun = isGraphRun(run)
+  const gold =
+    outcome === 'failed'
+      ? 0
+      : graphRun
+        ? run.ledger.gold
+        : goldEarned(run)
+  const stones =
+    outcome === 'failed'
+      ? 0
+      : graphRun
+        ? run.ledger.stones
+        : stonesEarned(run, outcome)
   const xp = applyRunXp(state.owned, runStatsByCard(run.dungeon), outcome)
 
   state.gold += gold
@@ -476,7 +562,7 @@ export function resolveRun(
 
   return {
     outcome,
-    round: run.dungeon.round,
+    round: graphRun ? run.round : run.dungeon.round,
     gold,
     stones,
     xp,

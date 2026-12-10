@@ -224,7 +224,7 @@ function bannerTraits(state: DungeonState): Faction[] {
  * when the squad carries a boss banner of that faction, so different factions
  * in one squad do not grant each other's traits.
  */
-function playerTraitsFor(state: DungeonState, card: RunCard): Faction[] {
+export function playerTraitsFor(state: DungeonState, card: RunCard): Faction[] {
   if (!balance.traitActivation.playerRequiresBossBanner) return [card.faction]
 
   const banner = state.playerTraits ?? bannerTraits(state)
@@ -232,7 +232,7 @@ function playerTraitsFor(state: DungeonState, card: RunCard): Faction[] {
 }
 
 /** Enemy traits are limited to the faction of this dungeon's boss. */
-function enemyTraitsFor(state: DungeonState, enemy: Combatant): Faction[] {
+export function enemyTraitsFor(state: DungeonState, enemy: Combatant): Faction[] {
   if (!balance.traitActivation.enemyRequiresDungeonBossFaction) {
     return [enemy.faction]
   }

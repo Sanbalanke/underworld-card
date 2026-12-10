@@ -61,7 +61,7 @@ function enemy(overrides: Partial<Combatant> = {}): Combatant {
 }
 
 describe('meta save/load', () => {
-  it('round-trips a meta state through the v3 save slot', () => {
+  it('round-trips a meta state through the v4 save slot', () => {
     const storage = fakeStorage()
     const state = createNewGame()
     state.gold = 123
@@ -73,7 +73,7 @@ describe('meta save/load', () => {
     saveGame(state, storage)
 
     expect(SAVE_KEY).toBe('underworld-card-save-v1')
-    expect(SAVE_VERSION).toBe(3)
+    expect(SAVE_VERSION).toBe(4)
     expect(storage.data.has(SAVE_KEY)).toBe(true)
 
     const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
@@ -92,7 +92,7 @@ describe('meta save/load', () => {
     saveGame(state, storage)
 
     const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
-    expect(raw.version).toBe(3)
+    expect(raw.version).toBe(4)
 
     const loaded = loadGame(storage)
     expect(loaded.warning).toBeNull()
@@ -289,7 +289,7 @@ describe('meta save resets', () => {
     expectFreshReset(storage)
   })
 
-  it('starts fresh and removes the slot on an invalid v3 shape', () => {
+  it('starts fresh and removes the slot on an invalid v4 shape', () => {
     const storage = fakeStorage({
       [SAVE_KEY]: JSON.stringify({ version: SAVE_VERSION, gold: 'lots' }),
     })

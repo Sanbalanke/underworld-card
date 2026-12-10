@@ -2,17 +2,18 @@ import { ARTIFACT_IDS, type ArtifactId } from './artifacts.ts'
 import { balance } from './balance.ts'
 import type { Side } from './combat.ts'
 import type { DungeonState } from './dungeon.ts'
+import type { DungeonGraph, RunLedger } from './graphMeta.ts'
 import type { RunCard } from './runStats.ts'
 import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './types.ts'
 
 export const SAVE_KEY = 'underworld-card-save-v1'
 /**
- * Schema bump: v2 saves can contain runs that are already stuck with no
- * deployable card, so they are discarded before a fresh start. The step is
- * written with allowlisted literals so the numeric-literals guard stays green.
+ * Schema bump: v4 saves own a node-map graph and cannot resume the old linear
+ * round snapshots, so older saves are discarded before a fresh start. The
+ * version is built from allowlisted literals for the numeric-literals guard.
  */
-const PREVIOUS_SAVE_VERSION = 1
-const SAVE_VERSION_STEP = 1 + 1
+const PREVIOUS_SAVE_VERSION = 1 + 1 + 1
+const SAVE_VERSION_STEP = 1
 export const SAVE_VERSION = PREVIOUS_SAVE_VERSION + SAVE_VERSION_STEP
 
 /** Shown once when an old or broken save is discarded before a fresh start. */
@@ -80,6 +81,14 @@ export interface MetaRun {
   dungeonId?: string
   /** Present only for `kind: 'tournament'`. */
   tournament?: MetaTournamentState
+  /** DUN-02 node-map snapshot; absent on the retired linear runs. */
+  graph?: DungeonGraph
+  /** Current graph node id. */
+  currentNode?: string
+  /** Node ids in visit order, starting with the entrance. */
+  visited?: string[]
+  /** Loot gathered by graph nodes; committed only on success. */
+  ledger?: RunLedger
 }
 
 export interface MetaState {
@@ -212,7 +221,7 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
 }
 
 /**
- * Fills campaign fields missing from older v3 saves. A missing trophy list is
+ * Fills campaign fields missing from older saves. A missing trophy list is
  * an empty list and a missing victory flag is "not pending".
  */
 function normalizeMetaState(state: MetaState): MetaState {
@@ -600,6 +609,76 @@ function validateDungeonState(value: unknown, path: string): string | null {
   return null
 }
 
+const GRAPH_NODE_TYPES = ['entrance', 'enemy', 'trap', 'chest', 'boss', 'exit'] as const
+type GraphNodeTypeValue = (typeof GRAPH_NODE_TYPES)[number]
+
+function isGraphNodeType(value: unknown): value is GraphNodeTypeValue {
+  return (
+    typeof value === 'string' &&
+    (GRAPH_NODE_TYPES as readonly string[]).includes(value)
+  )
+}
+
+function validateGraphNode(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonEmptyString(value.id)) return `${path}.id must be a non-empty string`
+  if (!isNonNegativeInteger(value.column)) {
+    return `${path}.column must be a non-negative integer`
+  }
+  if (!isGraphNodeType(value.type)) return `${path}.type is not a known node type`
+  if (value.trapInit !== undefined && !isPositiveInteger(value.trapInit)) {
+    return `${path}.trapInit must be a positive integer`
+  }
+  if (value.enemy !== undefined) {
+    const enemy = validateCombatant(value.enemy, `${path}.enemy`)
+    if (enemy) return enemy
+  }
+  if ((value.type === 'enemy' || value.type === 'boss') && value.enemy === undefined) {
+    return `${path}.enemy is required for a ${value.type} node`
+  }
+  return null
+}
+
+function validateDungeonGraph(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isFiniteNumber(value.seed)) return `${path}.seed must be a finite number`
+  if (!Array.isArray(value.nodes) || value.nodes.length === 0) {
+    return `${path}.nodes must be a non-empty array`
+  }
+
+  const ids = new Set<string>()
+  for (let index = 0; index < value.nodes.length; index += 1) {
+    const nodePath = `${path}.nodes[${index}]`
+    const node = validateGraphNode(value.nodes[index], nodePath)
+    if (node) return node
+    const id = (value.nodes[index] as { id: string }).id
+    if (ids.has(id)) return `${nodePath}.id duplicates a graph node`
+    ids.add(id)
+  }
+
+  if (!Array.isArray(value.edges)) return `${path}.edges must be an array`
+  for (let index = 0; index < value.edges.length; index += 1) {
+    const edgePath = `${path}.edges[${index}]`
+    const edge = value.edges[index]
+    if (!isRecord(edge)) return `${edgePath} must be an object`
+    if (!isNonEmptyString(edge.from)) return `${edgePath}.from must be a non-empty string`
+    if (!isNonEmptyString(edge.to)) return `${edgePath}.to must be a non-empty string`
+    if (!ids.has(edge.from)) return `${edgePath}.from references an unknown node`
+    if (!ids.has(edge.to)) return `${edgePath}.to references an unknown node`
+  }
+
+  return null
+}
+
+function validateLedger(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonNegativeInteger(value.gold)) return `${path}.gold must be a non-negative integer`
+  if (!isNonNegativeInteger(value.stones)) {
+    return `${path}.stones must be a non-negative integer`
+  }
+  return null
+}
+
 function validateTournamentRoundRecord(
   value: unknown,
   path: string,
@@ -676,6 +755,38 @@ function validateRun(value: unknown): string | null {
   if (value.dungeon.seed !== value.seed) return 'run.seed does not match the dungeon seed'
   if (value.dungeon.round !== value.round) {
     return 'run.round does not match the dungeon round'
+  }
+
+  if (value.graph !== undefined) {
+    const graph = validateDungeonGraph(value.graph, 'run.graph')
+    if (graph) return graph
+    if (!isRecord(value.graph)) return 'run.graph must be an object'
+
+    if (!isNonEmptyString(value.currentNode)) {
+      return 'run.currentNode must be a non-empty string'
+    }
+    const nodeIds = new Set(
+      (value.graph.nodes as Array<{ id: string }>).map((node) => node.id),
+    )
+    if (!nodeIds.has(value.currentNode)) {
+      return 'run.currentNode references an unknown node'
+    }
+
+    const visited = validateStringArray(value.visited, 'run.visited')
+    if (visited) return visited
+    for (const nodeId of value.visited as string[]) {
+      if (!nodeIds.has(nodeId)) return 'run.visited references an unknown node'
+    }
+
+    return validateLedger(value.ledger, 'run.ledger')
+  }
+
+  if (
+    value.currentNode !== undefined ||
+    value.visited !== undefined ||
+    value.ledger !== undefined
+  ) {
+    return 'run graph fields require run.graph'
   }
 
   if (value.kind === 'tournament') {

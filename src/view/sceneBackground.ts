@@ -8,6 +8,7 @@ export type SceneBackgroundName =
   | 'dungeon1'
   | 'dungeon2'
   | 'dungeon3'
+  | 'dungeon-map'
   | 'tournament'
 
 const keyFor = (name: SceneBackgroundName): string => `scene-bg-${name}`
