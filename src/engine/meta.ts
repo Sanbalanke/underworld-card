@@ -87,6 +87,8 @@ export interface MetaRun {
   currentNode?: string
   /** Node ids in visit order, starting with the entrance. */
   visited?: string[]
+  /** Node ids whose event was lost; absent on pre-DUN-03 saves. */
+  failedNodes?: string[]
   /** Loot gathered by graph nodes; committed only on success. */
   ledger?: RunLedger
 }
@@ -225,6 +227,12 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
  * an empty list and a missing victory flag is "not pending".
  */
 function normalizeMetaState(state: MetaState): MetaState {
+  const run = state.run
+  // DUN-03 adds failed graph paths; a v4 save without the list simply has none.
+  if (run !== null && run.graph !== undefined && run.failedNodes === undefined) {
+    run.failedNodes = []
+  }
+
   return {
     ...state,
     artifactsOwned: state.artifactsOwned ?? [],
@@ -778,12 +786,23 @@ function validateRun(value: unknown): string | null {
       if (!nodeIds.has(nodeId)) return 'run.visited references an unknown node'
     }
 
+    if (value.failedNodes !== undefined) {
+      const failed = validateStringArray(value.failedNodes, 'run.failedNodes')
+      if (failed) return failed
+      for (const nodeId of value.failedNodes as string[]) {
+        if (!nodeIds.has(nodeId)) {
+          return 'run.failedNodes references an unknown node'
+        }
+      }
+    }
+
     return validateLedger(value.ledger, 'run.ledger')
   }
 
   if (
     value.currentNode !== undefined ||
     value.visited !== undefined ||
+    value.failedNodes !== undefined ||
     value.ledger !== undefined
   ) {
     return 'run graph fields require run.graph'

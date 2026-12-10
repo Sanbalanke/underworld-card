@@ -70,6 +70,8 @@ export interface GraphRunState {
   graph: DungeonGraph
   currentNode: string
   visited: string[]
+  /** Nodes whose event was lost; they stay closed for the rest of the run. */
+  failedNodes: string[]
   ledger: RunLedger
   dungeonId?: string
 }
@@ -311,7 +313,11 @@ export function outgoingNodeIds(graph: DungeonGraph, nodeIdValue: string): strin
 }
 
 export function availableNodeIds(run: GraphRunState): string[] {
-  return outgoingNodeIds(run.graph, run.currentNode)
+  const failed = run.failedNodes ?? []
+  const visited = new Set(run.visited)
+  return outgoingNodeIds(run.graph, run.currentNode).filter(
+    (id) => !failed.includes(id) && !visited.has(id),
+  )
 }
 
 export function cardIsAlive(dungeon: DungeonState, cardId: string): boolean {
@@ -597,7 +603,38 @@ export function advanceTo(run: GraphRunState, nodeIdValue: string): void {
   run.dungeon.round = run.round
 }
 
-/** Node-map failure: the squad is wiped, or the boss node has no boss card. */
+/**
+ * Closes a lost event node without moving the player. The current node stays
+ * the same, so the next decision is made from its remaining outgoing edges.
+ * A failed attempt still consumes a step, which keeps the combat rotation's
+ * "everyone else has fought" comparison meaningful.
+ */
+export function markNodeFailed(run: GraphRunState, nodeIdValue: string): void {
+  if (!outgoingNodeIds(run.graph, run.currentNode).includes(nodeIdValue)) {
+    throw new Error(`node-map: node ${nodeIdValue} is not an outgoing edge`)
+  }
+
+  if (run.failedNodes === undefined) run.failedNodes = []
+  if (!run.failedNodes.includes(nodeIdValue)) run.failedNodes.push(nodeIdValue)
+  run.round += 1
+  run.dungeon.round = run.round
+}
+
+/** The squad is considered wiped when the last path is exhausted. */
+export function wipeGraphSquad(run: GraphRunState): void {
+  for (const card of run.dungeon.cards) {
+    card.hp = 0
+    if (!run.dungeon.eliminated.includes(card.cardId)) {
+      run.dungeon.eliminated.push(card.cardId)
+    }
+    const stats = run.dungeon.stats[card.cardId]
+    if (stats) stats.died = true
+  }
+  run.dungeon.activeCardId = null
+  run.dungeon.finished = true
+}
+
+/** Node-map failure: a wiped squad, a blocked boss, or no remaining paths. */
 export function graphOutcome(run: GraphRunState): 'failed' | null {
   const anyAlive = run.dungeon.cards.some((card) =>
     cardIsAlive(run.dungeon, card.cardId),
@@ -606,6 +643,13 @@ export function graphOutcome(run: GraphRunState): 'failed' | null {
 
   const current = nodeById(run.graph, run.currentNode)
   if (current.type === 'boss' && bossCardIds(run).length === 0) return 'failed'
+  if (
+    current.type !== 'boss' &&
+    current.type !== 'exit' &&
+    availableNodeIds(run).length === 0
+  ) {
+    return 'failed'
+  }
 
   return null
 }

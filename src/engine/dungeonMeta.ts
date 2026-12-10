@@ -410,6 +410,7 @@ export function startGraphRun(
   run.graph = graph
   run.currentNode = entrance.id
   run.visited = [entrance.id]
+  run.failedNodes = []
   run.ledger = ledger
   run.round = 1
   run.dungeon.round = 1

@@ -10,11 +10,13 @@ import {
   eligibleCardIds,
   enemyCardIds,
   graphOutcome,
+  markNodeFailed,
   openChest,
   prepareGraphDuel,
   resolveTrap,
   trapChance,
   trapDamage,
+  wipeGraphSquad,
   type GraphDuelResult,
   type GraphNode,
   type GraphNodeType,
@@ -64,7 +66,9 @@ import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
   addSceneBackground,
+  dungeonBackgroundName,
   preloadSceneBackground,
+  type SceneBackgroundName,
 } from './sceneBackground.ts'
 import { addOutlineButton } from './uiButton.ts'
 
@@ -83,7 +87,6 @@ const MAP_WIDTH = MAP_RIGHT - MAP_LEFT
 const NODE_RADIUS = 28
 const DUEL_SCALE = 0.9
 const DUEL_RESULT_DELAY_MS = 500
-const PARCHMENT = 0xd9c6a0
 
 const NODE_GLYPHS: Record<GraphNodeType, string> = {
   entrance: '⚒',
@@ -143,6 +146,7 @@ export class MapScene extends Phaser.Scene {
   private busy = false
   private journal: string[] = []
   private overlay: Phaser.GameObjects.Container | null = null
+  private backgroundName: SceneBackgroundName = 'dungeon1'
 
   constructor() {
     super(SCENES.dungeon)
@@ -150,10 +154,14 @@ export class MapScene extends Phaser.Scene {
 
   init(): void {
     this.store = MetaStore.load()
+    const stored = this.store.state.run
+    if (stored?.kind === 'dungeon') {
+      this.backgroundName = dungeonBackgroundName(stored.dungeonId)
+    }
   }
 
   preload(): void {
-    preloadSceneBackground(this, 'dungeon-map')
+    preloadSceneBackground(this, this.backgroundName)
   }
 
   create(): void {
@@ -176,7 +184,11 @@ export class MapScene extends Phaser.Scene {
         ? (stored as GraphRun)
         : null
 
-    addSceneBackground(this, 'dungeon-map')
+    if (this.run) {
+      this.backgroundName = dungeonBackgroundName(this.run.dungeonId)
+    }
+
+    addSceneBackground(this, this.backgroundName)
 
     if (this.resolution) {
       const resolution = this.resolution
@@ -187,6 +199,16 @@ export class MapScene extends Phaser.Scene {
 
     if (this.run) {
       if (graphOutcome(this.run) === 'failed') {
+        const current = this.run.graph.nodes.find(
+          (node) => node.id === this.run?.currentNode,
+        )
+        if (
+          availableNodeIds(this.run).length === 0 &&
+          current?.type !== 'boss' &&
+          current?.type !== 'exit'
+        ) {
+          wipeGraphSquad(this.run)
+        }
         this.finish('failed')
         return
       }
@@ -373,22 +395,10 @@ export class MapScene extends Phaser.Scene {
   }
 
   private buildMapArea(run: GraphRun): void {
-    const mapHeight = MAP_BOTTOM - MAP_TOP
-    this.add
-      .rectangle(
-        MAP_LEFT - 30,
-        MAP_TOP - 26,
-        MAP_WIDTH + 60,
-        mapHeight + 52,
-        PARCHMENT,
-        0.07,
-      )
-      .setOrigin(0, 0)
-      .setStrokeStyle(2, PARCHMENT, 0.28)
-
     const positions = this.nodePositions(run)
     const available = new Set(availableNodeIds(run))
     const visited = new Set(run.visited)
+    const failed = new Set(run.failedNodes ?? [])
     const pathEdges = new Set<string>()
     for (let index = 1; index < run.visited.length; index += 1) {
       pathEdges.add(`${run.visited[index - 1]}->${run.visited[index]}`)
@@ -403,15 +413,22 @@ export class MapScene extends Phaser.Scene {
 
       const key = `${edge.from}->${edge.to}`
       const active = edge.from === run.currentNode && available.has(edge.to)
+      const blocked =
+        failed.has(edge.to) || (failed.has(edge.from) && !pathEdges.has(key))
 
       if (pathEdges.has(key)) {
+        g.lineStyle(8, 0x05030a, 0.55)
+        g.lineBetween(from.x, from.y, to.x, to.y)
         g.lineStyle(5, L.color.danger, 0.9)
         g.lineBetween(from.x, from.y, to.x, to.y)
       } else {
+        // A dark underlay keeps dashed lines readable on bright scene art.
+        g.lineStyle(active ? 5 : 4, 0x05030a, 0.6)
+        this.drawDashedLine(g, from.x, from.y, to.x, to.y)
         g.lineStyle(
           active ? 3 : 2,
-          active ? L.color.gold : L.color.line,
-          active ? 0.95 : 0.55,
+          active ? L.color.gold : blocked ? L.color.mute : L.color.line,
+          active ? 0.95 : blocked ? 0.4 : 0.65,
         )
         this.drawDashedLine(g, from.x, from.y, to.x, to.y)
       }
@@ -423,13 +440,16 @@ export class MapScene extends Phaser.Scene {
       const isAvailable = available.has(node.id)
       const isVisited = visited.has(node.id)
       const isCurrent = node.id === run.currentNode
+      const isFailed = failed.has(node.id)
       const color = NODE_COLORS[node.type]
       const stroke = isCurrent || isAvailable
         ? L.color.gold
-        : isVisited
-          ? L.color.danger
-          : color
-      const fillAlpha = isVisited ? 0.32 : 0.16
+        : isFailed
+          ? L.color.mute
+          : isVisited
+            ? L.color.danger
+            : color
+      const fillAlpha = isFailed ? 0.12 : isVisited ? 0.28 : 0.46
 
       if (isAvailable) {
         const ring = this.add
@@ -445,6 +465,8 @@ export class MapScene extends Phaser.Scene {
         })
       }
 
+      this.add
+        .circle(point.x, point.y, NODE_RADIUS + 3, 0x05030a, 0.5)
       const circle = this.add
         .circle(point.x, point.y, NODE_RADIUS, color, fillAlpha)
         .setStrokeStyle(isCurrent || isAvailable ? 4 : 2, stroke, 1)
@@ -453,24 +475,44 @@ export class MapScene extends Phaser.Scene {
         .text(point.x, point.y - 2, NODE_GLYPHS[node.type], {
           fontFamily: L.family.sans,
           fontSize: '28px',
-          color: colorToCss(isVisited ? L.color.danger : L.color.ink),
+          color: colorToCss(
+            isFailed ? L.color.mute : isVisited ? L.color.danger : L.color.ink,
+          ),
           shadow: TEXT_SHADOW,
         })
         .setOrigin(0.5)
 
+      if (isFailed) {
+        this.add
+          .text(point.x + NODE_RADIUS * 0.72, point.y - NODE_RADIUS * 0.72, '✕', {
+            fontFamily: L.family.sans,
+            fontSize: '20px',
+            color: colorToCss(L.color.danger),
+            shadow: TEXT_SHADOW,
+          })
+          .setOrigin(0.5)
+      }
+
       this.add
-        .text(point.x, point.y + NODE_RADIUS + 8, `${NODE_LABELS[node.type]} · c${node.column}`, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(
-            isCurrent || isAvailable
-              ? L.color.gold
-              : isVisited
-                ? L.color.danger
-                : L.color.dim,
-          ),
-          shadow: TEXT_SHADOW,
-        })
+        .text(
+          point.x,
+          point.y + NODE_RADIUS + 8,
+          `${NODE_LABELS[node.type]} · c${node.column}${isFailed ? ' · закрыт' : ''}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(
+              isCurrent || isAvailable
+                ? L.color.gold
+                : isFailed
+                  ? L.color.mute
+                  : isVisited
+                    ? L.color.danger
+                    : L.color.dim,
+            ),
+            shadow: TEXT_SHADOW,
+          },
+        )
         .setOrigin(0.5, 0)
 
       if (isAvailable) {
@@ -483,7 +525,7 @@ export class MapScene extends Phaser.Scene {
     this.add.text(
       MAP_LEFT,
       MAP_BOTTOM + 6,
-      'Золотые узлы доступны · красный путь уже пройден · +2 только с колонки c4',
+      'Золотые узлы доступны · красный путь уже пройден · ✕ путь закрыт поражением',
       {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
@@ -973,10 +1015,16 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 120,
       width: 260,
       height: 58,
-      label: 'Дальше',
+      label: result.died ? 'К другим путям' : 'Дальше',
       primary: true,
       parent: layer,
-      onClick: () => this.advanceOrFail(node),
+      onClick: () => {
+        if (result.died) {
+          this.failNode(node)
+          return
+        }
+        this.advanceOrFail(node)
+      },
     })
   }
 
@@ -1344,7 +1392,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 236,
       width: 280,
       height: 58,
-      label: bossWin ? 'Завершить забег' : 'Дальше',
+      label: bossWin ? 'Завершить забег' : win ? 'Дальше' : 'К другим путям',
       primary: true,
       parent: layer,
       onClick: () => {
@@ -1354,13 +1402,43 @@ export class MapScene extends Phaser.Scene {
           this.finish('cleared')
           return
         }
-        if (duel.node.type === 'boss') {
-          this.finish('failed')
+        if (!win) {
+          if (duel.node.type === 'boss') {
+            this.journal.push('Поражение на боссе — забег провален')
+            this.finish('failed')
+            return
+          }
+          this.failNode(duel.node)
           return
         }
         this.advanceOrFail(duel.node)
       },
     })
+  }
+
+  private failNode(node: GraphNode): void {
+    const run = this.run
+    if (!run) return
+
+    markNodeFailed(run, node.id)
+    this.journal.push('Поражение: путь закрыт, выбери другой')
+
+    if (availableNodeIds(run).length === 0) {
+      this.journal.push('Путей не осталось — забег провален')
+      wipeGraphSquad(run)
+      this.finish('failed')
+      return
+    }
+
+    if (!run.dungeon.cards.some((card) => cardIsAlive(run.dungeon, card.cardId))) {
+      this.journal.push('Все карты отряда погибли — забег провален')
+      this.finish('failed')
+      return
+    }
+
+    this.store.recordRound(run)
+    this.clearOverlay()
+    this.scene.restart()
   }
 
   private advanceOrFail(node: GraphNode): void {

@@ -8,7 +8,6 @@ export type SceneBackgroundName =
   | 'dungeon1'
   | 'dungeon2'
   | 'dungeon3'
-  | 'dungeon-map'
   | 'tournament'
 
 const keyFor = (name: SceneBackgroundName): string => `scene-bg-${name}`
@@ -23,6 +22,29 @@ const BACKDROP_ID = 'bg-backdrop'
 /** Page fallback under the optional scene image. */
 const BACKDROP_FALLBACK =
   'linear-gradient(180deg, #1e1833 0%, #0d0a14 100%)'
+
+/** Each dungeon keeps its own palette when the matching PNG is absent. */
+const DUNGEON_BACKDROP_FALLBACKS: Partial<Record<SceneBackgroundName, string>> = {
+  dungeon1: 'linear-gradient(180deg, #332014 0%, #120b09 100%)',
+  dungeon2: 'linear-gradient(180deg, #10303b 0%, #071216 100%)',
+  dungeon3: 'linear-gradient(180deg, #2a1238 0%, #0d0714 100%)',
+}
+
+function backdropFallback(name: SceneBackgroundName | null): string {
+  return (name !== null ? DUNGEON_BACKDROP_FALLBACKS[name] : undefined) ?? BACKDROP_FALLBACK
+}
+
+/**
+ * Map the saved run's dungeon id to its optional background asset. The node-map
+ * scene and the retired linear scene share the same three dungeon images.
+ */
+export function dungeonBackgroundName(
+  dungeonId: string | null | undefined,
+): SceneBackgroundName {
+  if (dungeonId === 'sunken-temple') return 'dungeon2'
+  if (dungeonId === 'abyss-throne') return 'dungeon3'
+  return 'dungeon1'
+}
 
 /**
  * Point the fixed DOM layer behind the transparent canvas at the active scene
@@ -40,10 +62,9 @@ function syncPageBackdrop(
   const element = document.getElementById(BACKDROP_ID)
   if (element === null) return
 
+  const fallback = backdropFallback(name)
   element.style.backgroundImage =
-    name !== null && hasTexture
-      ? `url("${urlFor(name)}"), ${BACKDROP_FALLBACK}`
-      : BACKDROP_FALLBACK
+    name !== null && hasTexture ? `url("${urlFor(name)}"), ${fallback}` : fallback
   element.dataset.scene = name ?? 'fallback'
 }
 

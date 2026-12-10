@@ -65,6 +65,7 @@ import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
   addSceneBackground,
+  dungeonBackgroundName,
   preloadSceneBackground,
   type SceneBackgroundName,
 } from './sceneBackground.ts'
@@ -98,9 +99,7 @@ interface DuelView {
 /** Map the saved run's dungeon id to its optional background asset. */
 function dungeonBackground(run: MetaRun | null): SceneBackgroundName {
   const id = run?.kind === 'dungeon' ? run.dungeonId : undefined
-  if (id === 'sunken-temple') return 'dungeon2'
-  if (id === 'abyss-throne') return 'dungeon3'
-  return 'dungeon1'
+  return dungeonBackgroundName(id)
 }
 
 /**
