@@ -106,6 +106,10 @@ export function formatEvent(event: CombatEvent, names: SideNames): string {
     case 'combatStart':
       return 'Бой начался'
     case 'initiative': {
+      if (event.tieBreak === 'coinFlip') {
+        const roll = event.roll ?? 0
+        return `Инициатива: равная скорость ${event.playerSpeed} → coin flip (${roll.toFixed(2)}), первый удар: ${names[event.first]}`
+      }
       const firstSpeed =
         event.first === 'player' ? event.playerSpeed : event.enemySpeed
       const secondSpeed =

@@ -1,7 +1,8 @@
 {
   "combat": {
     "tickMs": 800,
-    "order": "playerFirst",
+    "order": "speed",
+    "tieBreak": "coinFlip",
     "defaultSeed": 42,
     "speedOptions": [1, 2],
     "damageMode": "random",

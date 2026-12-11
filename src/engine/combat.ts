@@ -2,7 +2,7 @@ import { reflectDamage, type ArtifactLoadout } from './artifacts.ts'
 import { balance } from './balance.ts'
 import { multiplier } from './matrix.ts'
 import { percentOf, percentRatio } from './percent.ts'
-import { mulberry32Step } from './rng.ts'
+import { mulberry32Step, COIN_FLIP_THRESHOLD } from './rng.ts'
 import type { CombatClass, Faction } from './types.ts'
 
 export type Side = 'player' | 'enemy'
@@ -44,6 +44,10 @@ export type CombatEvent =
       first: Side
       playerSpeed: number
       enemySpeed: number
+      /** Present when speeds are equal: seeded coin flip decided initiative. */
+      tieBreak?: 'coinFlip'
+      /** Uniform roll in [0,1) used by the coin flip. */
+      roll?: number
     }
   | { type: 'suppress'; side: Side; faction: Faction }
   | { type: 'steal'; to: Side; from: Side; hp: number; atk: number }
@@ -238,7 +242,10 @@ export function createCombat(
   const seed = options.seed ?? balance.combat.defaultSeed
   const playerSpeed = combatSpeed(player)
   const enemySpeed = combatSpeed(enemy)
-  // Faster side strikes first; a tie is resolved by combat.order (playerFirst).
+  // Faster side strikes first; equal speed is a seeded coin flip from the
+  // combat RNG. The roll maps [0.5, 1) to the player so the existing default
+  // seed keeps its historical opening side while remaining 50/50 over seeds.
+  const tied = playerSpeed === enemySpeed
   const first: Side = enemySpeed > playerSpeed ? 'enemy' : 'player'
   const state: CombatState = {
     seed,
@@ -266,7 +273,23 @@ export function createCombat(
   }
 
   state.events.push({ type: 'combatStart' })
-  state.events.push({ type: 'initiative', first, playerSpeed, enemySpeed })
+
+  if (tied) {
+    const roll = nextRandom(state)
+    const coinFirst: Side = roll >= COIN_FLIP_THRESHOLD ? 'player' : 'enemy'
+    state.turn = coinFirst
+    state.events.push({
+      type: 'initiative',
+      first: coinFirst,
+      playerSpeed,
+      enemySpeed,
+      tieBreak: 'coinFlip',
+      roll,
+    })
+  } else {
+    state.events.push({ type: 'initiative', first, playerSpeed, enemySpeed })
+  }
+
   applyLight(state)
   applyDemonSteal(state)
   resolveDeaths(state)

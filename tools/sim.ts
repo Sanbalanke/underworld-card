@@ -795,10 +795,87 @@ function simulateDuelBalance(fightsPerPair = 40): void {
   }
 }
 
+/**
+ * Mirror probe (INIT-01): the same faction/class/level on both sides. With
+ * equal effective speed the initiative is a seeded coin flip, so the player
+ * should win about half of these fights. Includes boss mirrors separately.
+ */
+function simulateMirrorDuels(fightsPerPair = 200): void {
+  const cards = loadCards()
+  const samples: DuelSample[] = []
+
+  for (const level of [1, 2, 3]) {
+    let seed = 9000 + level * 1000
+    for (const faction of FACTIONS) {
+      for (const cls of COMBAT_CLASSES) {
+        const card = cards.find((entry) => entry.faction === faction && entry.cls === cls)
+        const stats = card?.levels[level - 1]
+        if (!card || !stats) continue
+
+        const fighter: Combatant = {
+          cardId: card.id,
+          faction: card.faction,
+          cls: card.cls,
+          atk: stats.atk,
+          maxHp: stats.hp,
+          hp: stats.hp,
+          dmg: stats.dmg,
+          speed: stats.speed,
+          level,
+        }
+
+        for (let fight = 0; fight < fightsPerPair; fight += 1) {
+          seed += 1
+          const combat = createCombat(fighter, fighter, {
+            seed,
+            playerTraits: [faction],
+            enemyTraits: [faction],
+          })
+          while (!combat.winner) tick(combat)
+          samples.push({
+            nodeType: cls === 'boss' ? 'boss' : 'enemy',
+            playerFaction: faction,
+            playerClass: cls,
+            playerLevel: level,
+            enemyFaction: faction,
+            enemyClass: cls,
+            enemyLevel: level,
+            won: combat.winner === 'player',
+          })
+        }
+      }
+    }
+  }
+
+  console.log('\n### Зеркальные дуэли (та же фракция/класс/уровень)\n')
+  console.log('| Срез | Бои | Победы | Винрейт |')
+  console.log('|---|---:|---:|---:|')
+  const rows: Array<[string, DuelSample[]]> = [
+    ['Все зеркала', samples],
+    ['Только боссы', samples.filter((sample) => sample.playerClass === 'boss')],
+    ...([1, 2, 3] as const).map(
+      (level): [string, DuelSample[]] => [
+        `Уровень ${level}`,
+        samples.filter((sample) => sample.playerLevel === level),
+      ],
+    ),
+  ]
+  for (const [label, subset] of rows) {
+    const wins = subset.filter((sample) => sample.won).length
+    console.log(
+      `| ${label} | ${subset.length} | ${wins} | ${fmt(percent(wins, subset.length))}% |`,
+    )
+  }
+
+  printDuelTable('Зеркала: фракции', samples, 'Фракция', (sample) => sample.playerFaction)
+  printDuelTable('Зеркала: классы', samples, 'Класс', (sample) => sample.playerClass)
+}
+
 describe('BAL-02 node-map simulation', () => {
   it('runs the configured simulation and prints tables', () => {
     main()
     simulateDuelBalance(Number(process.env.SIM_DUELS ?? 40))
+    simulateMirrorDuels(Number(process.env.SIM_MIRROR ?? 200))
     if (process.env.SIM_PACING === '1') {
       simulatePacing(Number(process.env.SIM_PACING_RUNS ?? 20))
     }

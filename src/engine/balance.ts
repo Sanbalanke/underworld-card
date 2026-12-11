@@ -1,7 +1,8 @@
 import rawBalance from '../../balance.json'
 import type { CombatClass, Faction } from './types.ts'
 
-export const COMBAT_ORDERS = ['playerFirst'] as const
+export const COMBAT_ORDERS = ['speed'] as const
+export const TIE_BREAKS = ['coinFlip'] as const
 export const POT_PAYOUTS = ['winAllThree'] as const
 export const ROTATIONS = ['benchedUntilAllOthersFought'] as const
 export const CANCELLED_BY = ['death', 'demonMirror'] as const
@@ -11,6 +12,7 @@ export const DUNGEON_ARTIFACT_KEYS = ['dungeon1', 'dungeon2', 'dungeon3'] as con
 export type DungeonArtifactKey = (typeof DUNGEON_ARTIFACT_KEYS)[number]
 
 export type CombatOrder = (typeof COMBAT_ORDERS)[number]
+export type TieBreak = (typeof TIE_BREAKS)[number]
 export type PotPayout = (typeof POT_PAYOUTS)[number]
 export type Rotation = (typeof ROTATIONS)[number]
 export type CancelReason = (typeof CANCELLED_BY)[number]
@@ -18,6 +20,7 @@ export type CancelReason = (typeof CANCELLED_BY)[number]
 export interface CombatConfig {
   tickMs: number
   order: string
+  tieBreak: string
   defaultSeed: number
   speedOptions: number[]
   classSpeed: Record<CombatClass, number>

@@ -94,9 +94,16 @@ describe('formatEvent', () => {
       'Первый удар: Враг (скорость 8 > 3)',
     ],
     [
-      'initiative tie',
-      { type: 'initiative', first: 'player', playerSpeed: 4, enemySpeed: 4 },
-      'Первый удар: Игрок (скорость 4 = 4)',
+      'initiative coin flip',
+      {
+        type: 'initiative',
+        first: 'player',
+        playerSpeed: 4,
+        enemySpeed: 4,
+        tieBreak: 'coinFlip',
+        roll: 0.601,
+      },
+      'Инициатива: равная скорость 4 → coin flip (0.60), первый удар: Игрок',
     ],
     [
       'suppress',

@@ -43,7 +43,11 @@ function revivesOf(state: CombatState): ReviveEvent[] {
 
 describe('createCombat', () => {
   it('emits combatStart first and stores the seed', () => {
-    const state = createCombat(fighter(), fighter(), { seed: 7 })
+    const state = createCombat(
+      fighter({ cls: 'archer' }),
+      fighter({ cls: 'warrior' }),
+      { seed: 7 },
+    )
     expect(state.events[0]).toEqual({ type: 'combatStart' })
     expect(state.seed).toBe(7)
     expect(state.rngSeed).toBe(7)
@@ -71,12 +75,32 @@ describe('initiative', () => {
     expect(hitsOf(state)[0].src).toBe('enemy')
   })
 
-  it('gives ties to the player', () => {
-    const state = createCombat(fighter(), fighter())
+  it('resolves equal speed with a seeded coin flip', () => {
+    const playerFirst = createCombat(fighter(), fighter(), { seed: 42 })
+    const playerEvent = playerFirst.events.find(
+      (event) => event.type === 'initiative',
+    )
+    expect(playerEvent).toMatchObject({
+      type: 'initiative',
+      first: 'player',
+      tieBreak: 'coinFlip',
+      playerSpeed: balance.combat.classSpeed.warrior,
+      enemySpeed: balance.combat.classSpeed.warrior,
+    })
+    expect(playerEvent?.roll).toBeGreaterThanOrEqual(0.5)
+    expect(playerFirst.turn).toBe('player')
+    tick(playerFirst)
+    expect(hitsOf(playerFirst)[0].src).toBe('player')
 
-    expect(state.turn).toBe('player')
-    tick(state)
-    expect(hitsOf(state)[0].src).toBe('player')
+    const enemyFirst = createCombat(fighter(), fighter(), { seed: 7 })
+    const enemyEvent = enemyFirst.events.find(
+      (event) => event.type === 'initiative',
+    )
+    expect(enemyEvent).toMatchObject({ type: 'initiative', first: 'enemy' })
+    expect(enemyEvent?.roll).toBeLessThan(0.5)
+    expect(enemyFirst.turn).toBe('enemy')
+    tick(enemyFirst)
+    expect(hitsOf(enemyFirst)[0].src).toBe('enemy')
   })
 
   it('grows effective speed with the card level', () => {

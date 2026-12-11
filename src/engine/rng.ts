@@ -25,3 +25,6 @@ export function mulberry32(seed: number): () => number {
     return step.value
   }
 }
+
+/** Fair coin threshold for seeded binary decisions (for example initiative). */
+export const COIN_FLIP_THRESHOLD = 0.5
