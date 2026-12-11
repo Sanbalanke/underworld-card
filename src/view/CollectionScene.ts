@@ -36,6 +36,7 @@ import {
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
+import { preloadCardArt } from './cardArt.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const PANEL_X = COLLECTION_PANEL_X
@@ -68,6 +69,7 @@ export class CollectionScene extends Phaser.Scene {
 
   preload(): void {
     preloadSceneBackground(this, 'collection')
+    preloadCardArt(this)
   }
 
   create(): void {

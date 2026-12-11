@@ -36,6 +36,7 @@ import {
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
+import { preloadCardArt } from './cardArt.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.62
@@ -93,6 +94,7 @@ export class TournamentScene extends Phaser.Scene {
 
   preload(): void {
     preloadSceneBackground(this, 'tournament')
+    preloadCardArt(this)
   }
 
   create(): void {

@@ -69,6 +69,7 @@ import {
   preloadSceneBackground,
   type SceneBackgroundName,
 } from './sceneBackground.ts'
+import { preloadCardArt } from './cardArt.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = L.squadCardScale
@@ -130,6 +131,7 @@ export class DungeonScene extends Phaser.Scene {
 
   preload(): void {
     preloadSceneBackground(this, this.bgName)
+    preloadCardArt(this)
   }
 
   create(): void {

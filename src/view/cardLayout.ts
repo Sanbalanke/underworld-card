@@ -34,6 +34,22 @@ export function cardNameMaxWidth(): number {
 }
 
 /**
+ * Illustration slot inside the card frame. The bottom edge intentionally sits
+ * 12 px under the stat panel so the illustration can be cover-cropped with its
+ * focus in the centre while the stats row overlaps the lower edge.
+ */
+export const CARD_ART_RECT = {
+  x: 12,
+  y: 12,
+  width: L.cardW - 24,
+  height: 300,
+} as const
+
+export function cardArtRect(): UiRect {
+  return { ...CARD_ART_RECT }
+}
+
+/**
  * Fixed bottom-row columns shared by every card. Both owned and locked cards
  * read from this table, so the glyph/number/icon positions never depend on the
  * width of the values printed next to them.

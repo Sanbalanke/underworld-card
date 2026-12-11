@@ -4,11 +4,13 @@ import type { CombatClass } from '../engine/types.ts'
 import {
   CARD_NAME_PLATE,
   CARD_STAT_COLUMNS,
+  cardArtRect,
   cardNameMaxWidth,
   cardNamePlateRect,
   ellipsize,
   textOrigin,
 } from './cardLayout.ts'
+import { cardArtFitTexture } from './cardArt.ts'
 import { L } from './layout.ts'
 import { FACTION_COLORS } from './presentation.ts'
 
@@ -67,16 +69,24 @@ export class CardView extends Phaser.GameObjects.Container {
   private build(vm: CardVM) {
     const W = L.cardW, H = L.cardH
     const col = FACTION_COLORS[vm.faction as keyof typeof FACTION_COLORS] ?? 0x7b6cf6
+
+    // Background stays behind the optional illustration; every later graphic
+    // (name plate, stats, chains) is drawn into `g` above it.
+    const bg = this.scene.add.graphics(); this.add(bg)
+    bg.fillStyle(L.color.surface, 1); bg.fillRoundedRect(0, 0, W, H, 16)
+    bg.lineStyle(4, col, 1); bg.strokeRoundedRect(2, 2, W - 4, H - 4, 14)
+    bg.fillStyle(col, 0.16); bg.fillRoundedRect(12, 12, W - 24, H - 24, 10)
+
+    const hasArt = this.addArtwork(vm)
+
     this.g = this.scene.add.graphics(); this.add(this.g)
     const g = this.g
 
-    g.fillStyle(L.color.surface, 1); g.fillRoundedRect(0, 0, W, H, 16)
-    g.lineStyle(4, col, 1); g.strokeRoundedRect(2, 2, W - 4, H - 4, 14)
-    g.fillStyle(col, 0.16); g.fillRoundedRect(12, 12, W - 24, H - 24, 10)
-    g.lineStyle(1.5, col, 0.25)
-    g.strokeCircle(W / 2, 180, 70); g.strokeCircle(W / 2, 180, 50); g.strokeCircle(W / 2, 180, 30)
-
-    this.emblem(g, vm.cls, W / 2, 180, 1.5, col)
+    if (!hasArt) {
+      g.lineStyle(1.5, col, 0.25)
+      g.strokeCircle(W / 2, 180, 70); g.strokeCircle(W / 2, 180, 50); g.strokeCircle(W / 2, 180, 30)
+      this.emblem(g, vm.cls, W / 2, 180, 1.5, col)
+    }
 
     const plate = cardNamePlateRect()
     g.fillStyle(L.color.bg, 0.8)
@@ -156,6 +166,31 @@ export class CardView extends Phaser.GameObjects.Container {
       this.txt(W / 2, 300, 'Цепи не сняты', L.font.small, L.color.dim)
     }
     this.setSize(W, H)
+  }
+
+  /**
+   * Draws the optional illustration into the fixed portrait slot. Missing
+   * textures return false so the caller keeps the class emblem fallback.
+   */
+  private addArtwork(vm: CardVM): boolean {
+    const rect = cardArtRect()
+    const texture = cardArtFitTexture(
+      this.scene,
+      vm.id,
+      vm.level,
+      rect.width,
+      rect.height,
+    )
+    if (!texture) return false
+
+    const image = this.scene.add.image(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+      texture,
+    )
+    image.setOrigin(0.5)
+    this.add(image)
+    return true
   }
 
   private emblem(g: Phaser.GameObjects.Graphics, cls: string, cx: number, cy: number, s: number, col: number) {

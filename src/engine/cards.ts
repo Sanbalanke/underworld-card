@@ -134,6 +134,27 @@ function parseCard(
   }
 }
 
+/** Loader-level guard: every level must point at `art/<id>-<1|2|3>.png`. */
+const CARD_ART_LEVELS = ['1', '2', '3'] as const
+
+function validateArtPaths(cards: Card[]): void {
+  const issues: string[] = []
+
+  cards.forEach((card, cardIndex) => {
+    card.levels.forEach((level, levelIndex) => {
+      const suffix = CARD_ART_LEVELS[levelIndex]
+      const expected = suffix ? `art/${card.id}-${suffix}.png` : null
+      if (expected !== null && level.art === expected) return
+
+      issues.push(
+        `cards[${cardIndex}].levels[${levelIndex}].art: expected ${JSON.stringify(expected ?? 'art/<id>-<1|2|3>.png')}, got ${JSON.stringify(level.art)}`,
+      )
+    })
+  })
+
+  if (issues.length > 0) throw new CardValidationError(issues)
+}
+
 export function parseCards(data: unknown): Card[] {
   if (!Array.isArray(data)) {
     throw new CardValidationError(['cards: expected an array'])
@@ -215,5 +236,7 @@ function mergeFactionBalance(cards: Card[]): Card[] {
 }
 
 export function loadCards(): Card[] {
-  return mergeFactionBalance(parseCards(rawCards))
+  const cards = parseCards(rawCards)
+  validateArtPaths(cards)
+  return mergeFactionBalance(cards)
 }

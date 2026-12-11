@@ -70,6 +70,7 @@ import {
   preloadSceneBackground,
   type SceneBackgroundName,
 } from './sceneBackground.ts'
+import { preloadCardArt } from './cardArt.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = L.squadCardScale
@@ -162,6 +163,7 @@ export class MapScene extends Phaser.Scene {
 
   preload(): void {
     preloadSceneBackground(this, this.backgroundName)
+    preloadCardArt(this)
   }
 
   create(): void {

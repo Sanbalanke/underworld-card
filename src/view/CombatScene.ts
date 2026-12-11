@@ -16,6 +16,7 @@ import { addSceneNav } from './navBar.ts'
 import { summarizeCombat } from './results.ts'
 import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
 import { addSceneBackground } from './sceneBackground.ts'
+import { preloadCardArt } from './cardArt.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 1.1
@@ -44,6 +45,10 @@ export class CombatScene extends Phaser.Scene {
 
   constructor() {
     super(SCENES.combat)
+  }
+
+  preload(): void {
+    preloadCardArt(this)
   }
 
   create(): void {
