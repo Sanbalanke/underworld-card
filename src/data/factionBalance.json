@@ -1,29 +1,29 @@
 {
   "light": {
-    "warrior": { "levels": [ {"atk":8,"dmg":[6,9],"hp":60,"speed":3}, {"atk":10,"dmg":[8,11],"hp":81,"speed":4}, {"atk":13,"dmg":[11,14],"hp":108,"speed":5} ] },
-    "archer":  { "levels": [ {"atk":10,"dmg":[8,11],"hp":45,"speed":6}, {"atk":13,"dmg":[11,14],"hp":61,"speed":7}, {"atk":16,"dmg":[14,17],"hp":81,"speed":8} ] },
+    "warrior": { "levels": [ {"atk":8,"dmg":[6,9],"hp":59,"speed":3}, {"atk":10,"dmg":[8,11],"hp":80,"speed":4}, {"atk":13,"dmg":[11,14],"hp":107,"speed":5} ] },
+    "archer":  { "levels": [ {"atk":10,"dmg":[8,11],"hp":41,"speed":6}, {"atk":13,"dmg":[11,14],"hp":56,"speed":7}, {"atk":16,"dmg":[14,17],"hp":75,"speed":8} ] },
     "mage":    { "levels": [ {"atk":12,"dmg":[10,13],"hp":38,"speed":4}, {"atk":16,"dmg":[14,17],"hp":51,"speed":5}, {"atk":20,"dmg":[18,21],"hp":68,"speed":6} ] },
-    "rider":   { "levels": [ {"atk":9,"dmg":[7,10],"hp":52,"speed":8}, {"atk":11,"dmg":[9,12],"hp":70,"speed":9}, {"atk":15,"dmg":[13,16],"hp":94,"speed":10} ] },
+    "rider":   { "levels": [ {"atk":9,"dmg":[7,10],"hp":48,"speed":7}, {"atk":11,"dmg":[9,12],"hp":65,"speed":8}, {"atk":15,"dmg":[13,16],"hp":87,"speed":9} ] },
     "boss":    { "levels": [ {"atk":14,"dmg":[12,15],"hp":90,"speed":5}, {"atk":18,"dmg":[16,19],"hp":122,"speed":6}, {"atk":24,"dmg":[22,25],"hp":162,"speed":7} ] }
   },
   "darkness": {
-    "warrior": { "levels": [ {"atk":10,"dmg":[8,11],"hp":48,"speed":3}, {"atk":13,"dmg":[11,14],"hp":65,"speed":4}, {"atk":16,"dmg":[14,17],"hp":86,"speed":5} ] },
-    "archer":  { "levels": [ {"atk":12,"dmg":[10,13],"hp":36,"speed":6}, {"atk":16,"dmg":[14,17],"hp":49,"speed":7}, {"atk":20,"dmg":[18,21],"hp":65,"speed":8} ] },
+    "warrior": { "levels": [ {"atk":10,"dmg":[8,11],"hp":46,"speed":3}, {"atk":13,"dmg":[11,14],"hp":62,"speed":4}, {"atk":16,"dmg":[14,17],"hp":82,"speed":5} ] },
+    "archer":  { "levels": [ {"atk":12,"dmg":[10,13],"hp":34,"speed":6}, {"atk":16,"dmg":[14,17],"hp":46,"speed":7}, {"atk":20,"dmg":[18,21],"hp":61,"speed":8} ] },
     "mage":    { "levels": [ {"atk":14,"dmg":[12,15],"hp":30,"speed":4}, {"atk":18,"dmg":[16,19],"hp":41,"speed":5}, {"atk":24,"dmg":[22,25],"hp":54,"speed":6} ] },
-    "rider":   { "levels": [ {"atk":11,"dmg":[9,12],"hp":42,"speed":8}, {"atk":14,"dmg":[12,15],"hp":57,"speed":9}, {"atk":18,"dmg":[16,19],"hp":76,"speed":10} ] },
+    "rider":   { "levels": [ {"atk":11,"dmg":[9,12],"hp":39,"speed":7}, {"atk":14,"dmg":[12,15],"hp":53,"speed":8}, {"atk":18,"dmg":[16,19],"hp":70,"speed":9} ] },
     "boss":    { "levels": [ {"atk":16,"dmg":[14,17],"hp":72,"speed":5}, {"atk":21,"dmg":[19,22],"hp":97,"speed":6}, {"atk":27,"dmg":[25,28],"hp":130,"speed":7} ] }
   },
   "horde": {
-    "warrior": { "levels": [ {"atk":7,"dmg":[5,8],"hp":75,"speed":2}, {"atk":9,"dmg":[7,10],"hp":101,"speed":3}, {"atk":11,"dmg":[9,12],"hp":135,"speed":4} ] },
-    "archer":  { "levels": [ {"atk":8,"dmg":[6,9],"hp":56,"speed":5}, {"atk":10,"dmg":[8,11],"hp":76,"speed":6}, {"atk":13,"dmg":[11,14],"hp":101,"speed":7} ] },
-    "mage":    { "levels": [ {"atk":10,"dmg":[8,11],"hp":48,"speed":3}, {"atk":13,"dmg":[11,14],"hp":65,"speed":4}, {"atk":16,"dmg":[14,17],"hp":86,"speed":5} ] },
-    "rider":   { "levels": [ {"atk":8,"dmg":[6,9],"hp":65,"speed":7}, {"atk":10,"dmg":[8,11],"hp":88,"speed":8}, {"atk":13,"dmg":[11,14],"hp":117,"speed":9} ] },
+    "warrior": { "levels": [ {"atk":7,"dmg":[5,8],"hp":71,"speed":2}, {"atk":9,"dmg":[7,10],"hp":96,"speed":3}, {"atk":11,"dmg":[9,12],"hp":128,"speed":4} ] },
+    "archer":  { "levels": [ {"atk":8,"dmg":[6,9],"hp":55,"speed":5}, {"atk":10,"dmg":[8,11],"hp":75,"speed":6}, {"atk":13,"dmg":[11,14],"hp":100,"speed":7} ] },
+    "mage":    { "levels": [ {"atk":10,"dmg":[8,11],"hp":48,"speed":3}, {"atk":13,"dmg":[11,14],"hp":64,"speed":4}, {"atk":16,"dmg":[14,17],"hp":85,"speed":5} ] },
+    "rider":   { "levels": [ {"atk":8,"dmg":[6,9],"hp":57,"speed":6}, {"atk":10,"dmg":[8,11],"hp":77,"speed":7}, {"atk":13,"dmg":[11,14],"hp":102,"speed":8} ] },
     "boss":    { "levels": [ {"atk":11,"dmg":[9,12],"hp":112,"speed":4}, {"atk":14,"dmg":[12,15],"hp":151,"speed":5}, {"atk":18,"dmg":[16,19],"hp":202,"speed":6} ] }
   },
   "demon": {
-    "warrior": { "levels": [ {"atk":8,"dmg":[6,9],"hp":54,"speed":5}, {"atk":10,"dmg":[8,11],"hp":73,"speed":6}, {"atk":13,"dmg":[11,14],"hp":97,"speed":7} ] },
+    "warrior": { "levels": [ {"atk":8,"dmg":[6,9],"hp":57,"speed":5}, {"atk":10,"dmg":[8,11],"hp":77,"speed":6}, {"atk":13,"dmg":[11,14],"hp":103,"speed":7} ] },
     "archer":  { "levels": [ {"atk":10,"dmg":[8,11],"hp":40,"speed":8}, {"atk":13,"dmg":[11,14],"hp":54,"speed":9}, {"atk":16,"dmg":[14,17],"hp":72,"speed":10} ] },
-    "mage":    { "levels": [ {"atk":11,"dmg":[9,12],"hp":34,"speed":6}, {"atk":14,"dmg":[12,15],"hp":46,"speed":7}, {"atk":18,"dmg":[16,19],"hp":61,"speed":8} ] },
+    "mage":    { "levels": [ {"atk":11,"dmg":[9,12],"hp":38,"speed":6}, {"atk":14,"dmg":[12,15],"hp":51,"speed":7}, {"atk":18,"dmg":[16,19],"hp":68,"speed":8} ] },
     "rider":   { "levels": [ {"atk":9,"dmg":[7,10],"hp":47,"speed":10}, {"atk":11,"dmg":[9,12],"hp":63,"speed":11}, {"atk":15,"dmg":[13,16],"hp":85,"speed":12} ] },
     "boss":    { "levels": [ {"atk":13,"dmg":[11,14],"hp":81,"speed":7}, {"atk":17,"dmg":[15,18],"hp":109,"speed":8}, {"atk":22,"dmg":[20,23],"hp":146,"speed":9} ] }
   }
