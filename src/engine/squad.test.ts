@@ -110,7 +110,7 @@ describe('squad layout', () => {
 
   it('requires the last slot to be a real boss card when it is filled', () => {
     const squad = starterSquad()
-    squad[SQUAD_SIZE - 1] = 'darkness-vladyka'
+    squad[SQUAD_SIZE - 1] = 'darkness-reaper'
     const cards = loadCards().map((card) =>
       card.id === squad[SQUAD_SIZE - 1] ? { ...card, isBoss: false } : card,
     )
@@ -140,14 +140,14 @@ describe('squad instances', () => {
 describe('squad banners', () => {
   it('returns the factions of bosses in the squad', () => {
     const squad = starterSquad()
-    squad[SQUAD_SIZE - 1] = 'darkness-vladyka'
+    squad[SQUAD_SIZE - 1] = 'darkness-reaper'
 
     expect(bannerFactions(squad)).toEqual(['darkness'])
   })
 
   it('activates the darkness revive trait from a darkness boss banner', () => {
     const state = createNewGame()
-    const bossId = 'darkness-vladyka'
+    const bossId = 'darkness-reaper'
     state.owned.push({ cardId: bossId, level: 1, xp: 0 })
     state.squad[SQUAD_SIZE - 1] = bossId
 

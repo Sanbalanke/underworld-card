@@ -24,15 +24,15 @@
     ]
   },
   {
-    "id": "light-zhritsa",
+    "id": "light-mag",
     "faction": "light",
     "cls": "mage",
-    "name": "Жрица зари",
+    "name": "Светлый маг",
     "isBoss": false,
     "levels": [
-      { "atk": 12, "hp": 38, "art": "art/light-zhritsa-1.png" },
-      { "atk": 16, "hp": 52, "art": "art/light-zhritsa-2.png" },
-      { "atk": 21, "hp": 70, "art": "art/light-zhritsa-3.png" }
+      { "atk": 12, "hp": 38, "art": "art/light-mag-1.png" },
+      { "atk": 16, "hp": 52, "art": "art/light-mag-2.png" },
+      { "atk": 21, "hp": 70, "art": "art/light-mag-3.png" }
     ]
   },
   {
@@ -72,51 +72,51 @@
     ]
   },
   {
-    "id": "darkness-luchnitsa",
+    "id": "darkness-strelok",
     "faction": "darkness",
     "cls": "archer",
-    "name": "Теневая лучница",
+    "name": "Мертвый стрелок",
     "isBoss": false,
     "levels": [
-      { "atk": 10, "hp": 42, "art": "art/darkness-luchnitsa-1.png" },
-      { "atk": 13, "hp": 56, "art": "art/darkness-luchnitsa-2.png" },
-      { "atk": 17, "hp": 74, "art": "art/darkness-luchnitsa-3.png" }
+      { "atk": 10, "hp": 42, "art": "art/darkness-strelok-1.png" },
+      { "atk": 13, "hp": 56, "art": "art/darkness-strelok-2.png" },
+      { "atk": 17, "hp": 74, "art": "art/darkness-strelok-3.png" }
     ]
   },
   {
-    "id": "darkness-kultist",
+    "id": "darkness-mag",
     "faction": "darkness",
     "cls": "mage",
-    "name": "Культист",
+    "name": "Темный маг",
     "isBoss": false,
     "levels": [
-      { "atk": 12, "hp": 40, "art": "art/darkness-kultist-1.png" },
-      { "atk": 16, "hp": 54, "art": "art/darkness-kultist-2.png" },
-      { "atk": 21, "hp": 72, "art": "art/darkness-kultist-3.png" }
+      { "atk": 12, "hp": 40, "art": "art/darkness-mag-1.png" },
+      { "atk": 16, "hp": 54, "art": "art/darkness-mag-2.png" },
+      { "atk": 21, "hp": 72, "art": "art/darkness-mag-3.png" }
     ]
   },
   {
-    "id": "darkness-vsadnik",
+    "id": "darkness-ghost-rider",
     "faction": "darkness",
     "cls": "rider",
-    "name": "Всадник бездны",
+    "name": "Призрачный всадник",
     "isBoss": false,
     "levels": [
-      { "atk": 9, "hp": 50, "art": "art/darkness-vsadnik-1.png" },
-      { "atk": 12, "hp": 66, "art": "art/darkness-vsadnik-2.png" },
-      { "atk": 16, "hp": 88, "art": "art/darkness-vsadnik-3.png" }
+      { "atk": 9, "hp": 50, "art": "art/darkness-ghost-rider-1.png" },
+      { "atk": 12, "hp": 66, "art": "art/darkness-ghost-rider-2.png" },
+      { "atk": 16, "hp": 88, "art": "art/darkness-ghost-rider-3.png" }
     ]
   },
   {
-    "id": "darkness-vladyka",
+    "id": "darkness-reaper",
     "faction": "darkness",
     "cls": "boss",
-    "name": "Владыка теней",
+    "name": "Жнец душ",
     "isBoss": true,
     "levels": [
-      { "atk": 17, "hp": 110, "art": "art/darkness-vladyka-1.png" },
-      { "atk": 23, "hp": 148, "art": "art/darkness-vladyka-2.png" },
-      { "atk": 31, "hp": 196, "art": "art/darkness-vladyka-3.png" }
+      { "atk": 17, "hp": 110, "art": "art/darkness-reaper-1.png" },
+      { "atk": 23, "hp": 148, "art": "art/darkness-reaper-2.png" },
+      { "atk": 31, "hp": 196, "art": "art/darkness-reaper-3.png" }
     ]
   },
   {
@@ -132,15 +132,15 @@
     ]
   },
   {
-    "id": "horde-luchnik",
+    "id": "horde-cyclops",
     "faction": "horde",
     "cls": "archer",
-    "name": "Орочий лучник",
+    "name": "Циклоп метатель",
     "isBoss": false,
     "levels": [
-      { "atk": 10, "hp": 44, "art": "art/horde-luchnik-1.png" },
-      { "atk": 13, "hp": 58, "art": "art/horde-luchnik-2.png" },
-      { "atk": 18, "hp": 76, "art": "art/horde-luchnik-3.png" }
+      { "atk": 10, "hp": 44, "art": "art/horde-cyclops-1.png" },
+      { "atk": 13, "hp": 58, "art": "art/horde-cyclops-2.png" },
+      { "atk": 18, "hp": 76, "art": "art/horde-cyclops-3.png" }
     ]
   },
   {
@@ -180,15 +180,15 @@
     ]
   },
   {
-    "id": "demon-klinok",
+    "id": "demon-fighter",
     "faction": "demon",
     "cls": "warrior",
-    "name": "Клинок бездны",
+    "name": "Демон боец",
     "isBoss": false,
     "levels": [
-      { "atk": 12, "hp": 50, "art": "art/demon-klinok-1.png" },
-      { "atk": 16, "hp": 66, "art": "art/demon-klinok-2.png" },
-      { "atk": 21, "hp": 88, "art": "art/demon-klinok-3.png" }
+      { "atk": 12, "hp": 50, "art": "art/demon-fighter-1.png" },
+      { "atk": 16, "hp": 66, "art": "art/demon-fighter-2.png" },
+      { "atk": 21, "hp": 88, "art": "art/demon-fighter-3.png" }
     ]
   },
   {
@@ -204,27 +204,27 @@
     ]
   },
   {
-    "id": "demon-bes",
+    "id": "demon-cultist",
     "faction": "demon",
     "cls": "mage",
-    "name": "Пламенный бес",
+    "name": "Культист",
     "isBoss": false,
     "levels": [
-      { "atk": 13, "hp": 36, "art": "art/demon-bes-1.png" },
-      { "atk": 17, "hp": 50, "art": "art/demon-bes-2.png" },
-      { "atk": 23, "hp": 66, "art": "art/demon-bes-3.png" }
+      { "atk": 13, "hp": 36, "art": "art/demon-cultist-1.png" },
+      { "atk": 17, "hp": 50, "art": "art/demon-cultist-2.png" },
+      { "atk": 23, "hp": 66, "art": "art/demon-cultist-3.png" }
     ]
   },
   {
-    "id": "demon-gonchaya",
+    "id": "demon-mystic",
     "faction": "demon",
     "cls": "rider",
-    "name": "Гончая бездны",
+    "name": "Мистик бездны",
     "isBoss": false,
     "levels": [
-      { "atk": 10, "hp": 46, "art": "art/demon-gonchaya-1.png" },
-      { "atk": 13, "hp": 60, "art": "art/demon-gonchaya-2.png" },
-      { "atk": 18, "hp": 80, "art": "art/demon-gonchaya-3.png" }
+      { "atk": 10, "hp": 46, "art": "art/demon-mystic-1.png" },
+      { "atk": 13, "hp": 60, "art": "art/demon-mystic-2.png" },
+      { "atk": 18, "hp": 80, "art": "art/demon-mystic-3.png" }
     ]
   },
   {

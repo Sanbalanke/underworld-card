@@ -447,7 +447,7 @@ describe('dungeon meta persistence', () => {
 
   it('keeps the player boss locked until round 10', () => {
     const game = createNewGame()
-    const bossId = 'darkness-vladyka'
+    const bossId = 'darkness-reaper'
     game.owned.push({ cardId: bossId, level: 1, xp: 0 })
     game.squad[game.squad.length - 1] = bossId
     const run = startRun(squadRunCards(game.squad, game.owned), firstDungeon.id)

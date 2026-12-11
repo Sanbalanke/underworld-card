@@ -90,21 +90,21 @@
       "light-strazh",
       "darkness-mechnik",
       "light-luchnik",
-      "horde-luchnik",
-      "darkness-kultist",
-      "demon-bes",
+      "horde-cyclops",
+      "darkness-mag",
+      "demon-cultist",
       "horde-nalyotchik",
-      "demon-gonchaya"
+      "demon-mystic"
     ],
     "squad": [
       "light-strazh",
       "darkness-mechnik",
       "light-luchnik",
-      "horde-luchnik",
-      "darkness-kultist",
-      "demon-bes",
+      "horde-cyclops",
+      "darkness-mag",
+      "demon-cultist",
       "horde-nalyotchik",
-      "demon-gonchaya",
+      "demon-mystic",
       null
     ]
   },

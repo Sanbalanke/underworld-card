@@ -129,22 +129,22 @@ describe('unlockBosses', () => {
     const added = unlockBosses(game)
 
     expect(added).toEqual([])
-    expect(game.owned.some((card) => card.cardId === 'darkness-vladyka')).toBe(false)
+    expect(game.owned.some((card) => card.cardId === 'darkness-reaper')).toBe(false)
   })
 
   it('unlocks the faction boss with two level-2 cards and is idempotent', () => {
     const game = createNewGame()
     owned(game, 'darkness-mechnik').level = 2
-    owned(game, 'darkness-kultist').level = 2
+    owned(game, 'darkness-mag').level = 2
 
     const added = unlockBosses(game)
 
-    expect(added).toEqual(['darkness-vladyka'])
-    expect(game.owned.filter((card) => card.cardId === 'darkness-vladyka')).toHaveLength(1)
-    expect(game.unlockedBosses).toContain('darkness-vladyka')
+    expect(added).toEqual(['darkness-reaper'])
+    expect(game.owned.filter((card) => card.cardId === 'darkness-reaper')).toHaveLength(1)
+    expect(game.unlockedBosses).toContain('darkness-reaper')
 
     expect(unlockBosses(game)).toEqual([])
-    expect(game.owned.filter((card) => card.cardId === 'darkness-vladyka')).toHaveLength(1)
+    expect(game.owned.filter((card) => card.cardId === 'darkness-reaper')).toHaveLength(1)
   })
 
   it('unlocks the light boss with two level-2 cards', () => {
