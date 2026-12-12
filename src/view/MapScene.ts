@@ -71,7 +71,17 @@ import {
   type SceneBackgroundName,
 } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { audio, playCombatEventSound } from './audio.ts'
+import {
+  beginScene,
+  markOverlay,
+  restartScene,
+  revealLayer,
+  revealNewChildren,
+  startScene,
+} from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
+import { addAudioToggle } from './audioToggle.ts'
 
 const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
@@ -125,6 +135,7 @@ interface DuelView {
   log: Phaser.GameObjects.Text
   runner: CombatRunner
   highlights: Record<Side, Phaser.GameObjects.Rectangle>
+  soundCursor: number
 }
 
 interface NodePoint {
@@ -167,6 +178,7 @@ export class MapScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.cards = loadCards()
     this.definitions = loadDungeonDefinitions(this.cards)
     attachAutosaveIndicator(this, this.store)
@@ -195,6 +207,7 @@ export class MapScene extends Phaser.Scene {
     if (this.resolution) {
       const resolution = this.resolution
       this.resolution = null
+      addAudioToggle(this)
       this.showResults(resolution)
       return
     }
@@ -256,7 +269,7 @@ export class MapScene extends Phaser.Scene {
         width: 260,
         height: 56,
         label: 'В отряд',
-        onClick: () => this.scene.start(SCENES.squad),
+        onClick: () => startScene(this, SCENES.squad),
       })
       return
     }
@@ -350,7 +363,8 @@ export class MapScene extends Phaser.Scene {
     this.run = run as GraphRun
     this.resolution = null
     this.journal = [`Забег начался: ${definition.name}`]
-    this.scene.restart()
+    audio.play('deploy')
+    restartScene(this)
   }
 
   private buildMap(run: GraphRun): void {
@@ -520,7 +534,10 @@ export class MapScene extends Phaser.Scene {
       if (isAvailable) {
         circle
           .setInteractive({ useHandCursor: true })
-          .on('pointerdown', () => this.openNode(run, node))
+          .on('pointerdown', () => {
+            audio.play('press')
+            this.openNode(run, node)
+          })
       }
     }
 
@@ -702,6 +719,7 @@ export class MapScene extends Phaser.Scene {
 
   private clearOverlay(): void {
     if (this.overlay) {
+      this.tweens.killTweensOf(this.overlay)
       this.overlay.destroy(true)
       this.overlay = null
     }
@@ -716,6 +734,7 @@ export class MapScene extends Phaser.Scene {
         .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
         .setInteractive(),
     )
+    revealLayer(this, layer)
     return layer
   }
 
@@ -727,7 +746,7 @@ export class MapScene extends Phaser.Scene {
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 1520, 880, L.color.surface2)
-        .setStrokeStyle(3, node.type === 'boss' ? L.color.danger : L.color.line),
+        .setStrokeStyle(L.panel.strongStrokeWidth, node.type === 'boss' ? L.color.danger : L.color.line),
     )
     const heading =
       node.type === 'boss'
@@ -768,7 +787,7 @@ export class MapScene extends Phaser.Scene {
     )
 
     const gap = 30
-    const columns = Math.min(4, cardIds.length)
+    const columns = Math.min(5, cardIds.length)
     const rows = Math.ceil(cardIds.length / columns)
     const totalWidth = columns * CARD_W + (columns - 1) * gap
     const left = VIEW.W / 2 - totalWidth / 2
@@ -784,6 +803,7 @@ export class MapScene extends Phaser.Scene {
       card
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => {
+          audio.play('deploy')
           this.clearOverlay()
           if (node.type === 'trap') {
             this.rollTrap(node, cardId)
@@ -818,7 +838,7 @@ export class MapScene extends Phaser.Scene {
 
     addOutlineButton(this, {
       x: VIEW.W / 2,
-      y: VIEW.H - 62,
+      y: 930,
       width: 220,
       height: 48,
       label: 'Назад',
@@ -838,7 +858,7 @@ export class MapScene extends Phaser.Scene {
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 760, 420, L.color.surface2)
-        .setStrokeStyle(3, L.color.gold),
+        .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold),
     )
     layer.add(
       this.add
@@ -873,6 +893,7 @@ export class MapScene extends Phaser.Scene {
       parent: layer,
       onClick: () => {
         const reward = openChest(run)
+        audio.play('chest')
         this.journal.push(
           `Сундук c${node.column}: +${reward.gold} золота, +${reward.stones} камень`,
         )
@@ -886,7 +907,7 @@ export class MapScene extends Phaser.Scene {
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 760, 400, L.color.surface2)
-        .setStrokeStyle(3, L.color.success),
+        .setStrokeStyle(L.panel.strongStrokeWidth, L.color.success),
     )
     layer.add(
       this.add
@@ -944,11 +965,12 @@ export class MapScene extends Phaser.Scene {
   }
 
   private showTrapResult(node: GraphNode, result: TrapResult): void {
+    audio.play(result.hit ? 'trapHit' : 'trapDodge')
     const layer = this.overlayLayer()
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 900, 520, L.color.surface2)
-        .setStrokeStyle(3, result.hit ? L.color.danger : L.color.success),
+        .setStrokeStyle(L.panel.strongStrokeWidth, result.hit ? L.color.danger : L.color.success),
     )
     layer.add(
       this.add
@@ -1053,7 +1075,7 @@ export class MapScene extends Phaser.Scene {
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
-        .setStrokeStyle(3, node.type === 'boss' ? L.color.danger : L.color.line),
+        .setStrokeStyle(L.panel.strongStrokeWidth, node.type === 'boss' ? L.color.danger : L.color.line),
     )
     layer.add(
       this.add
@@ -1195,8 +1217,10 @@ export class MapScene extends Phaser.Scene {
       log,
       runner,
       highlights,
+      soundCursor: 0,
     }
 
+    revealLayer(this, layer)
     this.refreshDuel()
     runner.start()
   }
@@ -1207,6 +1231,12 @@ export class MapScene extends Phaser.Scene {
 
     const update = duel.feed.drain(duel.prepared.combat.events)
     if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
+
+    const events = duel.prepared.combat.events
+    for (; duel.soundCursor < events.length; duel.soundCursor += 1) {
+      const event = events[duel.soundCursor]
+      if (event) playCombatEventSound(event)
+    }
 
     duel.cards.player.refresh(this.duelVm(duel.prepared, duel.names, 'player'))
     duel.cards.enemy.refresh(this.duelVm(duel.prepared, duel.names, 'enemy'))
@@ -1239,12 +1269,13 @@ export class MapScene extends Phaser.Scene {
 
     const summary = summarizeCombat(duel.prepared.combat, duel.names)
     const win = result.winner === 'player'
+    audio.play(win ? 'victory' : 'defeat')
     const layer = this.overlayLayer()
 
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 960, 700, L.color.surface2)
-        .setStrokeStyle(3, win ? L.color.success : L.color.danger),
+        .setStrokeStyle(L.panel.strongStrokeWidth, win ? L.color.success : L.color.danger),
     )
     layer.add(
       this.add
@@ -1354,6 +1385,7 @@ export class MapScene extends Phaser.Scene {
       bossWin && this.run ? dungeonArtifactId(this.run.dungeonId ?? '') : null
     if (bossDrop) {
       const alreadyOwned = this.store.state.artifactsOwned.includes(bossDrop)
+      audio.play('artifact', 280)
       layer.add(
         this.add
           .rectangle(VIEW.W / 2, VIEW.H / 2 + 122, 560, 76, L.color.surface)
@@ -1440,7 +1472,7 @@ export class MapScene extends Phaser.Scene {
 
     this.store.recordRound(run)
     this.clearOverlay()
-    this.scene.restart()
+    restartScene(this)
   }
 
   private advanceOrFail(node: GraphNode): void {
@@ -1455,7 +1487,7 @@ export class MapScene extends Phaser.Scene {
 
     this.store.recordRound(run)
     this.clearOverlay()
-    this.scene.restart()
+    restartScene(this)
   }
 
   private finish(outcome: 'cleared' | 'evacuated' | 'failed'): void {
@@ -1466,7 +1498,7 @@ export class MapScene extends Phaser.Scene {
     this.run = null
     this.resolution = resolution
     this.clearOverlay()
-    this.scene.restart()
+    restartScene(this)
   }
 
   private showResults(resolution: RunResolution): void {
@@ -1479,13 +1511,15 @@ export class MapScene extends Phaser.Scene {
     }
 
     const view = runResultView(resolution.outcome)
+    audio.play(resolution.outcome === 'failed' ? 'defeat' : 'victory')
+    const mark = markOverlay(this)
 
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
       .setInteractive()
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, 860, 780, L.color.surface2)
-      .setStrokeStyle(3, resolution.outcome === 'failed' ? L.color.danger : L.color.gold)
+      .setStrokeStyle(L.panel.strongStrokeWidth, resolution.outcome === 'failed' ? L.color.danger : L.color.gold)
 
     this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 330, view.title, {
@@ -1580,10 +1614,12 @@ export class MapScene extends Phaser.Scene {
         primary: action.primary,
         onClick: () => {
           if (action.reset) this.store.newGame()
-          this.scene.start(action.scene)
+          startScene(this, action.scene)
         },
       })
     })
+
+    revealNewChildren(this, mark)
   }
 
   private showCampaignVictory(resolution: RunResolution): void {
@@ -1592,8 +1628,8 @@ export class MapScene extends Phaser.Scene {
       this.store.state,
       { gold: resolution.gold, stones: resolution.stones },
       {
-        menu: () => this.scene.start(SCENES.menu),
-        collection: () => this.scene.start(SCENES.collection),
+        menu: () => startScene(this, SCENES.menu),
+        collection: () => startScene(this, SCENES.collection),
       },
     )
   }

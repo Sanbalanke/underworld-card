@@ -37,6 +37,8 @@ import {
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { audio } from './audio.ts'
+import { beginScene, restartScene } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const PANEL_X = COLLECTION_PANEL_X
@@ -58,6 +60,7 @@ export class CollectionScene extends Phaser.Scene {
   private panelLayer!: Phaser.GameObjects.Container
   private geometry!: CollectionGeometry
   private scrollBar!: Phaser.GameObjects.Graphics
+  private scrollHovered = false
   private dragging = false
   private dragMoved = false
   private dragStartY = 0
@@ -73,6 +76,7 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.cards = loadCards()
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
@@ -192,8 +196,9 @@ export class CollectionScene extends Phaser.Scene {
     view.setInteractive({ useHandCursor: true })
     view.on('pointerup', () => {
       if (this.dragMoved) return
+      audio.play('press')
       focusedId = card.id
-      this.scene.restart()
+      restartScene(this)
     })
 
     if (card.id === focusedId) {
@@ -241,6 +246,40 @@ export class CollectionScene extends Phaser.Scene {
 
   private buildScrollBar(): void {
     this.scrollBar = this.add.graphics()
+
+    const indicator = collectionScrollIndicator(0, this.geometry.maxScroll, this.geometry)
+    if (indicator.visible) {
+      const hit = this.add
+        .rectangle(
+          indicator.trackX - 7,
+          indicator.trackY,
+          indicator.trackWidth + 14,
+          indicator.trackHeight,
+          0xffffff,
+          0.001,
+        )
+        .setOrigin(0, 0)
+        .setInteractive({ useHandCursor: true })
+
+      hit
+        .on('pointerover', () => {
+          this.scrollHovered = true
+          this.drawScrollBar()
+        })
+        .on('pointerout', () => {
+          this.scrollHovered = false
+          this.drawScrollBar()
+        })
+        .on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+          const ratio = Phaser.Math.Clamp(
+            (pointer.y - indicator.trackY) / Math.max(indicator.trackHeight, 1),
+            0,
+            1,
+          )
+          this.setScroll(ratio * this.geometry.maxScroll)
+        })
+    }
+
     this.drawScrollBar()
   }
 
@@ -253,7 +292,7 @@ export class CollectionScene extends Phaser.Scene {
     )
     if (!indicator.visible) return
 
-    this.scrollBar.fillStyle(L.color.overlay, 1)
+    this.scrollBar.fillStyle(L.scroll.track, 1)
     this.scrollBar.fillRoundedRect(
       indicator.trackX,
       indicator.trackY,
@@ -261,7 +300,10 @@ export class CollectionScene extends Phaser.Scene {
       indicator.trackHeight,
       indicator.trackWidth / 2,
     )
-    this.scrollBar.fillStyle(L.color.gold, 0.9)
+    this.scrollBar.fillStyle(
+      this.scrollHovered ? L.scroll.thumbHover : L.scroll.thumb,
+      0.95,
+    )
     this.scrollBar.fillRoundedRect(
       indicator.trackX,
       indicator.thumbY,
@@ -567,8 +609,9 @@ export class CollectionScene extends Phaser.Scene {
     const result = levelUp(this.store.state, cardId, this.cards)
     if (!result.ok) return
 
+    audio.play('levelUp')
     unlockBosses(this.store.state, this.cards)
     this.store.save()
-    this.scene.restart()
+    restartScene(this)
   }
 }

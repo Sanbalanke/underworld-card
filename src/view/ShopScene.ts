@@ -11,6 +11,7 @@ import { colorToCss } from './presentation.ts'
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { beginScene, restartScene } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.78
@@ -44,6 +45,7 @@ export class ShopScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.cards = loadCards()
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
@@ -75,7 +77,7 @@ export class ShopScene extends Phaser.Scene {
 
     addSceneNav(this, SCENES.shop)
 
-    const right = VIEW.W - L.margin
+    const right = VIEW.W - L.margin - 70
     this.add
       .text(right, 28, `Золото: ${this.store.state.gold}`, {
         fontFamily: L.family.sans,
@@ -186,6 +188,6 @@ export class ShopScene extends Phaser.Scene {
     if (!result.ok) return
 
     this.store.save()
-    this.scene.restart()
+    restartScene(this)
   }
 }

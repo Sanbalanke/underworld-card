@@ -1,9 +1,11 @@
 import Phaser from 'phaser'
 import { goalSlots } from '../engine/dungeonMeta.ts'
 import type { MetaState } from '../engine/meta.ts'
+import { audio } from './audio.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 import { addGoalTracker } from './goalTracker.ts'
+import { markOverlay, revealNewChildren } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 export interface CampaignVictoryStats {
@@ -28,13 +30,15 @@ export function addCampaignVictoryOverlay(
 ): void {
   const slots = goalSlots(state)
   const collected = slots.filter((slot) => slot.owned).length
+  const mark = markOverlay(scene)
+  audio.play('victory')
 
   scene.add
     .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.86)
     .setInteractive()
   scene.add
     .rectangle(VIEW.W / 2, VIEW.H / 2, 980, 760, L.color.surface2)
-    .setStrokeStyle(3, L.color.gold)
+    .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold)
 
   scene.add
     .text(VIEW.W / 2, VIEW.H / 2 - 300, 'Кампания пройдена', {
@@ -102,6 +106,7 @@ export function addCampaignVictoryOverlay(
     false,
     actions.collection,
   )
+  revealNewChildren(scene, mark)
 }
 
 function addOverlayButton(

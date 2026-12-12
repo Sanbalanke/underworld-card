@@ -25,6 +25,8 @@ import {
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { audio } from './audio.ts'
+import { beginScene, restartScene, startScene } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const SLOT_SCALE = L.squadCardScale
@@ -68,6 +70,7 @@ export class SquadScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.cards = loadCards()
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
@@ -261,7 +264,10 @@ export class SquadScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setStrokeStyle(1.5, L.color.line)
       .setInteractive({ useHandCursor: true })
-    row.on('pointerdown', () => this.place(card.id))
+    row.on('pointerdown', () => {
+      audio.play('press')
+      this.place(card.id)
+    })
 
     const graphics = this.add.graphics()
     const iconX = PANEL_X0 + 24
@@ -318,7 +324,7 @@ export class SquadScene extends Phaser.Scene {
       enabled: canEnter,
       primary: canEnter,
       fontSize: L.font.h2,
-      onClick: () => this.scene.start(SCENES.dungeon),
+      onClick: () => startScene(this, SCENES.dungeon),
     })
   }
 
@@ -385,7 +391,10 @@ export class SquadScene extends Phaser.Scene {
         SLOT_SCALE,
       )
       view.setInteractive({ useHandCursor: true })
-      view.on('pointerdown', () => this.clearSlot(slot))
+      view.on('pointerdown', () => {
+        audio.play('press')
+        this.clearSlot(slot)
+      })
       return
     }
 
@@ -412,7 +421,10 @@ export class SquadScene extends Phaser.Scene {
     this.add
       .rectangle(x + SLOT_W / 2, y + SLOT_H / 2, SLOT_W, SLOT_H, 0xffffff, 0.001)
       .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.selectSlot(slot))
+      .on('pointerdown', () => {
+        audio.play('press')
+        this.selectSlot(slot)
+      })
   }
 
   private vmFor(card: Card, owned: OwnedCard, active: readonly Faction[]): CardVM {
@@ -443,7 +455,7 @@ export class SquadScene extends Phaser.Scene {
   private selectSlot(slot: number): void {
     selectedSlot = slot
     notice = ''
-    this.scene.restart()
+    restartScene(this)
   }
 
   private clearSlot(slot: number): void {
@@ -452,7 +464,7 @@ export class SquadScene extends Phaser.Scene {
     })
     selectedSlot = null
     notice = ''
-    this.scene.restart()
+    restartScene(this)
   }
 
   private place(cardId: string): void {
@@ -472,7 +484,7 @@ export class SquadScene extends Phaser.Scene {
 
     if (target < 0) {
       notice = `Нет свободного слота: ${CLASS_LABELS[card.cls]}`
-      this.scene.restart()
+      restartScene(this)
       return
     }
 
@@ -481,6 +493,6 @@ export class SquadScene extends Phaser.Scene {
     })
     selectedSlot = null
     notice = ''
-    this.scene.restart()
+    restartScene(this)
   }
 }

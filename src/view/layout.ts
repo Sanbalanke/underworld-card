@@ -47,6 +47,25 @@ export const L = {
     glowAlpha: 0.28,
     focusAlpha: 0.9,
   },
+  /** Shared panel frame tokens used by overlays and fixed side panels. */
+  panel: {
+    radius: 14,
+    strokeWidth: 2,
+    strongStrokeWidth: 3,
+  },
+  /** Custom scrollbar palette; browser defaults are never visible. */
+  scroll: {
+    width: 6,
+    track: 0x241d3a,
+    thumb: 0xd9b45a,
+    thumbHover: 0xf4e3a8,
+  },
+  /** Shared motion tokens for scene changes and overlay reveals. */
+  motion: {
+    sceneFadeMs: 180,
+    overlayFadeMs: 170,
+    overlayScaleFrom: 0.985,
+  },
   background: {
     /** Large panels are nearly opaque so bright art never hurts readability. */
     panelAlpha: 0.92,

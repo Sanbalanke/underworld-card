@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { audio } from './audio.ts'
 import { L, TEXT_SHADOW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
@@ -24,6 +25,10 @@ export interface OutlineButtonConfig {
   noteColor?: number
   /** Cursor shown over a disabled button, e.g. `not-allowed` for stubs. */
   disabledCursor?: string
+  /** Play the soft hover tick. Menu actions and top tabs opt in. */
+  hoverSound?: boolean
+  /** Play the brighter confirm tick on pointerdown. Disabled buttons stay silent. */
+  pressSound?: boolean
   parent?: Phaser.GameObjects.Container
 }
 
@@ -156,6 +161,7 @@ export function addOutlineButton(
       hit
         .on('pointerover', () => {
           hovered = true
+          if (config.hoverSound) audio.play('hover')
           draw()
         })
         .on('pointerout', () => {
@@ -166,6 +172,7 @@ export function addOutlineButton(
         })
         .on('pointerdown', () => {
           pressed = true
+          if (config.pressSound !== false) audio.play('press')
           container.setScale(L.button.pressScale)
           draw()
           config.onClick?.()

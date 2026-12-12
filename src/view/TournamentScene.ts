@@ -37,6 +37,15 @@ import {
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { audio, playCombatEventSound } from './audio.ts'
+import {
+  beginScene,
+  markOverlay,
+  restartScene,
+  revealLayer,
+  revealNewChildren,
+  startScene,
+} from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 0.62
@@ -70,6 +79,7 @@ interface DuelView {
   log: Phaser.GameObjects.Text
   runner: CombatRunner
   highlights: Record<Side, Phaser.GameObjects.Rectangle>
+  soundCursor: number
 }
 
 /**
@@ -98,6 +108,7 @@ export class TournamentScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
     this.cards = loadCards()
@@ -161,7 +172,7 @@ export class TournamentScene extends Phaser.Scene {
     addSceneNav(this, SCENES.tournament, 38, navStartX)
 
     this.add
-      .text(VIEW.W - L.margin, 28, `Золото: ${this.store.state.gold}`, {
+      .text(VIEW.W - L.margin - 70, 28, `Золото: ${this.store.state.gold}`, {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
@@ -228,7 +239,8 @@ export class TournamentScene extends Phaser.Scene {
         message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
         return
       }
-      this.scene.restart()
+      audio.play('deploy')
+      restartScene(this)
     }, true, canStartTournament(this.store.state))
 
     if (!canStartTournament(this.store.state)) {
@@ -476,13 +488,15 @@ export class TournamentScene extends Phaser.Scene {
     )
 
     if (!result.ok) return
-    this.scene.restart()
+    audio.play('press')
+    restartScene(this)
   }
 
   private beginBattle(): void {
     if (!this.run || !isTournamentRun(this.run) || this.busy) return
 
     this.busy = true
+    audio.play('deploy')
     this.relay = prepareTournamentRound(this.run)
     this.relayIndex = 0
     this.showNextDuel()
@@ -513,7 +527,7 @@ export class TournamentScene extends Phaser.Scene {
     layer.add(
       this.add
         .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
-        .setStrokeStyle(3, L.color.line),
+        .setStrokeStyle(L.panel.strongStrokeWidth, L.color.line),
     )
     layer.add(
       this.add
@@ -656,8 +670,10 @@ export class TournamentScene extends Phaser.Scene {
       log,
       runner,
       highlights,
+      soundCursor: 0,
     }
 
+    revealLayer(this, layer)
     this.refreshDuel()
     runner.start()
   }
@@ -668,6 +684,11 @@ export class TournamentScene extends Phaser.Scene {
 
     const update = duel.feed.drain(duel.state.events)
     if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
+
+    for (; duel.soundCursor < duel.state.events.length; duel.soundCursor += 1) {
+      const event = duel.state.events[duel.soundCursor]
+      if (event) playCombatEventSound(event)
+    }
 
     duel.cards.player.refresh(this.duelVm(duel.state.player, duel.names.player))
     duel.cards.enemy.refresh(this.duelVm(duel.state.enemy, duel.names.enemy))
@@ -686,6 +707,7 @@ export class TournamentScene extends Phaser.Scene {
     duel.runner.stop()
     this.time.delayedCall(DUEL_RESULT_DELAY_MS, () => {
       if (this.duel !== duel) return
+      this.tweens.killTweensOf(duel.layer)
       duel.layer.destroy(true)
       this.duel = null
       this.relayIndex += 1
@@ -704,7 +726,7 @@ export class TournamentScene extends Phaser.Scene {
     // A finished tournament has its own screen with the pot result and the
     // «В меню» / «Новый турнир» actions, so reload straight into it.
     if (resolution.finished) {
-      this.scene.restart()
+      restartScene(this)
       return
     }
 
@@ -713,6 +735,8 @@ export class TournamentScene extends Phaser.Scene {
 
   private showRoundResult(resolution: TournamentResolution): void {
     const win = resolution.winner === 'player'
+    audio.play(win ? 'victory' : 'defeat')
+    const mark = markOverlay(this)
     const title = resolution.wonAll
       ? 'Турнир выигран'
       : resolution.finished
@@ -726,7 +750,7 @@ export class TournamentScene extends Phaser.Scene {
       .setInteractive()
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, 900, 560, L.color.surface2)
-      .setStrokeStyle(3, win ? L.color.success : L.color.danger)
+      .setStrokeStyle(L.panel.strongStrokeWidth, win ? L.color.success : L.color.danger)
 
     this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 190, title, {
@@ -760,8 +784,10 @@ export class TournamentScene extends Phaser.Scene {
 
     this.button(VIEW.W / 2, VIEW.H / 2 + 170, 300, 64, 'Дальше', () => {
       this.busy = false
-      this.scene.restart()
+      restartScene(this)
     }, true)
+
+    revealNewChildren(this, mark)
   }
 
   private buildResults(run: ActiveTournamentRun): void {
@@ -774,6 +800,7 @@ export class TournamentScene extends Phaser.Scene {
         ? 'Турнир остановлен'
         : 'Турнир проигран'
 
+    audio.play(tournament.wonAll ? 'victory' : 'defeat')
     this.buildHeader('Турнир · итоги', `Пройдено раундов: ${wins}/${total}`)
 
     this.add
@@ -829,7 +856,7 @@ export class TournamentScene extends Phaser.Scene {
           state.run = null
         }
       })
-      this.scene.start(SCENES.menu)
+      startScene(this, SCENES.menu)
     }, false)
 
     this.button(VIEW.W / 2 + 190, 820, 300, 66, 'Новый турнир', () => {
@@ -840,7 +867,7 @@ export class TournamentScene extends Phaser.Scene {
         )
         return
       }
-      this.scene.restart()
+      restartScene(this)
     }, true, canStartTournament(this.store.state))
 
     if (!canStartTournament(this.store.state)) {

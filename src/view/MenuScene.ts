@@ -10,10 +10,18 @@ import {
   needsOnboarding,
 } from './onboarding.ts'
 import { colorToCss } from './presentation.ts'
-import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addGoalTracker } from './goalTracker.ts'
+import { addAudioToggle } from './audioToggle.ts'
+import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import {
+  beginScene,
+  markOverlay,
+  restartScene,
+  revealNewChildren,
+  startScene,
+} from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const BUTTON_WIDTH = 560
@@ -44,6 +52,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.store = MetaStore.load()
     attachAutosaveIndicator(this, this.store)
 
@@ -52,6 +61,7 @@ export class MenuScene extends Phaser.Scene {
     this.buildButtons()
     this.buildGoalTracker()
     this.buildWarning()
+    addAudioToggle(this)
 
     if (this.store.state.campaignWon) {
       this.buildCampaignVictory()
@@ -70,8 +80,8 @@ export class MenuScene extends Phaser.Scene {
       state.campaignWon = false
     })
     addCampaignVictoryOverlay(this, this.store.state, {}, {
-      menu: () => this.scene.restart(),
-      collection: () => this.scene.start(SCENES.collection),
+      menu: () => restartScene(this),
+      collection: () => startScene(this, SCENES.collection),
     })
   }
 
@@ -136,6 +146,7 @@ export class MenuScene extends Phaser.Scene {
       fontSize: L.font.h2,
       textColor: enabled ? L.color.ink : L.color.mute,
       disabledCursor: stub ? 'not-allowed' : undefined,
+      hoverSound: true,
       onClick: stub ? undefined : () => this.activate(action),
     })
   }
@@ -146,11 +157,12 @@ export class MenuScene extends Phaser.Scene {
       return
     }
 
-    if (action.target !== null) this.scene.start(action.target)
+    if (action.target !== null) startScene(this, action.target)
   }
 
   /** Explicit confirmation before wiping the save from the menu. */
   private confirmReset(): void {
+    const mark = markOverlay(this)
     const layer = this.add.container(0, 0).setDepth(100)
     layer.add(
       this.add
@@ -206,14 +218,16 @@ export class MenuScene extends Phaser.Scene {
       fontSize: L.font.h2,
       onClick: () => {
         this.store.newGame()
-        this.scene.restart()
+        restartScene(this)
       },
     })
     layer.add(cancel.container)
     layer.add(reset.container)
+    revealNewChildren(this, mark)
   }
 
   private buildOnboarding(): void {
+    const mark = markOverlay(this)
     const layer = this.add.container(0, 0)
     const dim = this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.84)
@@ -273,5 +287,6 @@ export class MenuScene extends Phaser.Scene {
       },
     })
     layer.add(button.container)
+    revealNewChildren(this, mark)
   }
 }

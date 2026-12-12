@@ -7,6 +7,7 @@ import { createDemoFight } from './demoFight.ts'
 import { EventFeed } from './eventFeed.ts'
 import { L, VIEW } from './layout.ts'
 import {
+  colorToCss,
   defaultSpeed,
   formatEvent,
   otherSpeed,
@@ -17,6 +18,8 @@ import { summarizeCombat } from './results.ts'
 import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
 import { addSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
+import { audio, playCombatEventSound } from './audio.ts'
+import { beginScene, markOverlay, restartScene, revealNewChildren } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const CARD_SCALE = 1.1
@@ -42,6 +45,7 @@ export class CombatScene extends Phaser.Scene {
   private highlights!: Record<Side, Phaser.GameObjects.Rectangle>
   private runner: CombatRunner | null = null
   private resultShown = false
+  private soundCursor = 0
 
   constructor() {
     super(SCENES.combat)
@@ -52,8 +56,10 @@ export class CombatScene extends Phaser.Scene {
   }
 
   create(): void {
+    beginScene(this)
     this.runner = null
     this.resultShown = false
+    this.soundCursor = 0
     addSceneBackground(this, null)
 
     const demo = createDemoFight()
@@ -80,7 +86,7 @@ export class CombatScene extends Phaser.Scene {
       .text(VIEW.W / 2, L.margin, COMBAT_SANDBOX_LABEL, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
-        color: '#efe9ff',
+        color: colorToCss(L.color.ink),
       })
       .setOrigin(0.5)
 
@@ -88,7 +94,7 @@ export class CombatScene extends Phaser.Scene {
       .text(VIEW.W / 2, L.margin + 40, `${this.names.player} против ${this.names.enemy}`, {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
-        color: '#a79fc4',
+        color: colorToCss(L.color.dim),
       })
       .setOrigin(0.5)
 
@@ -98,7 +104,7 @@ export class CombatScene extends Phaser.Scene {
         .text(VIEW.W / 2, L.margin + 76, formatEvent(initiative, this.names), {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
-          color: '#f4e3a8',
+          color: colorToCss(L.color.gold),
         })
         .setOrigin(0.5)
     }
@@ -106,7 +112,7 @@ export class CombatScene extends Phaser.Scene {
     addSceneNav(this, SCENES.combat)
 
     const button = addOutlineButton(this, {
-      x: VIEW.W - L.margin - 100,
+      x: VIEW.W - L.margin - 164,
       y: L.margin + 8,
       width: 200,
       height: 44,
@@ -154,13 +160,13 @@ export class CombatScene extends Phaser.Scene {
     this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 20, 'Журнал боя', {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
-      color: '#c9c1e6',
+      color: colorToCss(L.color.dim),
     })
 
     this.logText = this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 60, '', {
       fontFamily: L.family.mono,
       fontSize: L.font.small,
-      color: '#cfc9e2',
+      color: colorToCss(L.color.dim),
       lineSpacing: 3,
       wordWrap: { width: VIEW.W - L.margin * 4 - 40, useAdvancedWrap: true },
     })
@@ -215,6 +221,12 @@ export class CombatScene extends Phaser.Scene {
     if (update.added.length > 0) {
       this.logText.setText(update.lines.join('\n'))
     }
+
+    for (; this.soundCursor < this.state.events.length; this.soundCursor += 1) {
+      const event = this.state.events[this.soundCursor]
+      if (event) playCombatEventSound(event)
+    }
+
     this.cards.player.refresh(this.vm('player'))
     this.cards.enemy.refresh(this.vm('enemy'))
     this.updateHighlights()
@@ -226,26 +238,28 @@ export class CombatScene extends Phaser.Scene {
     const summary = summarizeCombat(this.state, this.names)
     if (!summary) return
     this.resultShown = true
+    audio.play(this.state.winner === 'player' ? 'victory' : 'defeat')
+    const mark = markOverlay(this)
 
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.74)
       .setInteractive()
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, 700, 420, L.color.surface2)
-      .setStrokeStyle(3, L.color.gold)
+      .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold)
 
     this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 140, `Победа: ${summary.winnerName}`, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
-        color: '#f4e3a8',
+        color: colorToCss(L.color.gold),
       })
       .setOrigin(0.5)
     this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 80, `Тиков: ${summary.ticks}`, {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
-        color: '#b9b1d0',
+        color: colorToCss(L.color.dim),
       })
       .setOrigin(0.5)
 
@@ -258,7 +272,7 @@ export class CombatScene extends Phaser.Scene {
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
-            color: '#ddd6ee',
+            color: colorToCss(L.color.ink),
           },
         )
         .setOrigin(0.5)
@@ -272,7 +286,9 @@ export class CombatScene extends Phaser.Scene {
       label: 'Ещё бой',
       primary: true,
       fontSize: L.font.h2,
-      onClick: () => this.scene.restart(),
+      onClick: () => restartScene(this),
     })
+
+    revealNewChildren(this, mark)
   }
 }

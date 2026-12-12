@@ -179,7 +179,7 @@ export function collectionScrollIndicator(
 ): CollectionScrollIndicator {
   const trackX = COLLECTION_PANEL_X - L.edge - 12
   const trackY = geometry.viewportTop + 16
-  const trackWidth = 6
+  const trackWidth = L.scroll.width
   const trackHeight = Math.max(geometry.viewportHeight - 32, 0)
   const visible = maxScroll > 0 && trackHeight > 0
 
