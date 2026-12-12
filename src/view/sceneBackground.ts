@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { VIEW } from './layout.ts'
 
 export type SceneBackgroundName =
   | 'menu'
@@ -9,6 +10,11 @@ export type SceneBackgroundName =
   | 'dungeon2'
   | 'dungeon3'
   | 'tournament'
+  | 'event-chest'
+  | 'event-trap'
+
+/** Event overlays reuse the same optional-asset pipeline as scene backgrounds. */
+export type EventBackgroundName = 'event-chest' | 'event-trap'
 
 const keyFor = (name: SceneBackgroundName): string => `scene-bg-${name}`
 
@@ -24,6 +30,12 @@ const BACKDROP_FALLBACK =
   'linear-gradient(180deg, #1e1833 0%, #0d0a14 100%)'
 
 /** Each dungeon keeps its own palette when the matching PNG is absent. */
+const DUNGEON_GRADIENTS = {
+  dungeon1: { top: 0x332014, bottom: 0x120b09 },
+  dungeon2: { top: 0x10303b, bottom: 0x071216 },
+  dungeon3: { top: 0x2a1238, bottom: 0x0d0714 },
+} as const
+
 const DUNGEON_BACKDROP_FALLBACKS: Partial<Record<SceneBackgroundName, string>> = {
   dungeon1: 'linear-gradient(180deg, #332014 0%, #120b09 100%)',
   dungeon2: 'linear-gradient(180deg, #10303b 0%, #071216 100%)',
@@ -32,6 +44,15 @@ const DUNGEON_BACKDROP_FALLBACKS: Partial<Record<SceneBackgroundName, string>> =
 
 function backdropFallback(name: SceneBackgroundName | null): string {
   return (name !== null ? DUNGEON_BACKDROP_FALLBACKS[name] : undefined) ?? BACKDROP_FALLBACK
+}
+
+function dungeonPalette(
+  fallback: SceneBackgroundName,
+): { top: number; bottom: number } {
+  if (fallback === 'dungeon2' || fallback === 'dungeon3') {
+    return DUNGEON_GRADIENTS[fallback]
+  }
+  return DUNGEON_GRADIENTS.dungeon1
 }
 
 /**
@@ -135,4 +156,51 @@ export function addSceneBackground(
   const hasTexture = key !== null && scene.textures.exists(key)
 
   syncPageBackdrop(name, hasTexture)
+}
+
+/**
+ * Draw an event overlay background inside the canvas. This is intentionally
+ * separate from the DOM scene backdrop: modals need a local cover image so it
+ * is destroyed with the overlay and can fall back to the dungeon gradient
+ * without touching the page layer. The image is recreated on every call.
+ */
+export function addEventBackground(
+  scene: Phaser.Scene,
+  name: EventBackgroundName,
+  fallback: SceneBackgroundName = 'dungeon1',
+): Phaser.GameObjects.GameObject {
+  const key = keyFor(name)
+  if (scene.textures.exists(key)) {
+    const source = scene.textures.get(key).getSourceImage() as
+      | HTMLImageElement
+      | HTMLCanvasElement
+    if (source.width > 0 && source.height > 0) {
+      const scale = Math.max(VIEW.W / source.width, VIEW.H / source.height)
+      return scene.add
+        .image(VIEW.W / 2, VIEW.H / 2, key)
+        .setOrigin(0.5)
+        .setScale(scale)
+    }
+  }
+
+  // Gradient fallback: draw horizontal bands so it works in both renderers.
+  const palette = dungeonPalette(fallback)
+  const top = Phaser.Display.Color.IntegerToColor(palette.top)
+  const bottom = Phaser.Display.Color.IntegerToColor(palette.bottom)
+  const graphics = scene.add.graphics()
+  const bands = 32
+  const bandHeight = VIEW.H / bands
+
+  for (let index = 0; index < bands; index += 1) {
+    const mix = index / (bands - 1)
+    const color = Phaser.Display.Color.GetColor(
+      Math.round(top.red + (bottom.red - top.red) * mix),
+      Math.round(top.green + (bottom.green - top.green) * mix),
+      Math.round(top.blue + (bottom.blue - top.blue) * mix),
+    )
+    graphics.fillStyle(color, 1)
+    graphics.fillRect(0, index * bandHeight, VIEW.W, bandHeight + 1)
+  }
+
+  return graphics
 }

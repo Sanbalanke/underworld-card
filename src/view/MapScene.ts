@@ -65,9 +65,11 @@ import {
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
+  addEventBackground,
   addSceneBackground,
   dungeonBackgroundName,
   preloadSceneBackground,
+  type EventBackgroundName,
   type SceneBackgroundName,
 } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
@@ -174,6 +176,8 @@ export class MapScene extends Phaser.Scene {
 
   preload(): void {
     preloadSceneBackground(this, this.backgroundName)
+    preloadSceneBackground(this, 'event-chest')
+    preloadSceneBackground(this, 'event-trap')
     preloadCardArt(this)
   }
 
@@ -725,29 +729,75 @@ export class MapScene extends Phaser.Scene {
     }
   }
 
-  private overlayLayer(): Phaser.GameObjects.Container {
+  private overlayLayer(background?: EventBackgroundName): Phaser.GameObjects.Container {
     this.clearOverlay()
     const layer = this.add.container(0, 0).setDepth(100)
     this.overlay = layer
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
-        .setInteractive(),
-    )
+
+    if (background) {
+      // Event modals cover the screen with their own art instead of a dark
+      // scrim; a transparent hit area still blocks the map underneath.
+      layer.add(addEventBackground(this, background, this.backgroundName))
+      layer.add(
+        this.add
+          .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0)
+          .setInteractive(),
+      )
+    } else {
+      layer.add(
+        this.add
+          .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
+          .setInteractive(),
+      )
+    }
+
     revealLayer(this, layer)
     return layer
+  }
+
+  /** Event content sits on a ~92% plaque so the art stays visible. */
+  private eventPlaque(
+    layer: Phaser.GameObjects.Container,
+    width: number,
+    height: number,
+    stroke: number,
+  ): void {
+    layer.add(
+      this.add
+        .rectangle(VIEW.W / 2, VIEW.H / 2, width, height, L.color.surface2)
+        .setStrokeStyle(L.panel.strongStrokeWidth, stroke)
+        .setAlpha(L.background.panelAlpha),
+    )
+  }
+
+  private shadow(text: Phaser.GameObjects.Text): Phaser.GameObjects.Text {
+    return text.setShadow(
+      TEXT_SHADOW.offsetX,
+      TEXT_SHADOW.offsetY,
+      TEXT_SHADOW.color,
+      TEXT_SHADOW.blur,
+      TEXT_SHADOW.fill,
+    )
   }
 
   private showCardPicker(node: GraphNode, cardIds: string[]): void {
     const run = this.run
     if (!run) return
 
-    const layer = this.overlayLayer()
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, 1520, 880, L.color.surface2)
-        .setStrokeStyle(L.panel.strongStrokeWidth, node.type === 'boss' ? L.color.danger : L.color.line),
-    )
+    const isTrap = node.type === 'trap'
+    const layer = this.overlayLayer(isTrap ? 'event-trap' : undefined)
+    if (isTrap) {
+      this.eventPlaque(layer, 1520, 880, L.color.warning)
+    } else {
+      layer.add(
+        this.add
+          .rectangle(VIEW.W / 2, VIEW.H / 2, 1520, 880, L.color.surface2)
+          .setStrokeStyle(
+            L.panel.strongStrokeWidth,
+            node.type === 'boss' ? L.color.danger : L.color.line,
+          ),
+      )
+    }
     const heading =
       node.type === 'boss'
         ? `Босс · колонка c${node.column}`
@@ -761,30 +811,31 @@ export class MapScene extends Phaser.Scene {
           ? 'Выберите карту, которая проверит ловушку'
           : 'Выберите карту для дуэли'
 
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, 112, heading, {
-          fontFamily: L.family.serif,
-          fontSize: L.font.title,
-          color: colorToCss(
-            node.type === 'boss'
-              ? L.color.danger
-              : node.type === 'trap'
-                ? L.color.warning
-                : L.color.gold,
-          ),
-        })
-        .setOrigin(0.5),
-    )
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, 152, hint, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.dim),
-        })
-        .setOrigin(0.5),
-    )
+    const headingText = this.add
+      .text(VIEW.W / 2, 112, heading, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(
+          node.type === 'boss'
+            ? L.color.danger
+            : node.type === 'trap'
+              ? L.color.warning
+              : L.color.gold,
+        ),
+      })
+      .setOrigin(0.5)
+    if (isTrap) this.shadow(headingText)
+    layer.add(headingText)
+
+    const hintText = this.add
+      .text(VIEW.W / 2, 152, hint, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+    if (isTrap) this.shadow(hintText)
+    layer.add(hintText)
 
     const gap = 30
     const columns = Math.min(5, cardIds.length)
@@ -823,15 +874,15 @@ export class MapScene extends Phaser.Scene {
         if (runCard) {
           const chance = Math.round(trapChance(node, runCard) * 100)
           const damage = trapDamage(node, runCard)
-          layer.add(
-            this.add
-              .text(x + CARD_W / 2, y + CARD_H + 12, `шанс ${chance}% · урон ${damage}`, {
-                fontFamily: L.family.sans,
-                fontSize: L.font.small,
-                color: colorToCss(L.color.warning),
-              })
-              .setOrigin(0.5, 0),
-          )
+          const chanceText = this.add
+            .text(x + CARD_W / 2, y + CARD_H + 12, `шанс ${chance}% · урон ${damage}`, {
+              fontFamily: L.family.sans,
+              fontSize: L.font.small,
+              color: colorToCss(L.color.warning),
+            })
+            .setOrigin(0.5, 0)
+          this.shadow(chanceText)
+          layer.add(chanceText)
         }
       }
     })
@@ -854,35 +905,32 @@ export class MapScene extends Phaser.Scene {
     const run = this.run
     if (!run) return
 
-    const layer = this.overlayLayer()
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, 760, 420, L.color.surface2)
-        .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold),
-    )
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук · c${node.column}`, {
-          fontFamily: L.family.serif,
-          fontSize: L.font.title,
-          color: colorToCss(L.color.gold),
-        })
-        .setOrigin(0.5),
-    )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          VIEW.H / 2 - 58,
-          `+${balance.economy.chestGold} золота · +${balance.economy.chestStone} камень`,
-          {
-            fontFamily: L.family.sans,
-            fontSize: L.font.h2,
-            color: colorToCss(L.color.ink),
-          },
-        )
-        .setOrigin(0.5),
-    )
+    const layer = this.overlayLayer('event-chest')
+    this.eventPlaque(layer, 760, 420, L.color.gold)
+
+    const title = this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук · c${node.column}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(L.color.gold),
+      })
+      .setOrigin(0.5)
+    const rewardText = this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 58,
+        `+${balance.economy.chestGold} золота · +${balance.economy.chestStone} камень`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.h2,
+          color: colorToCss(L.color.ink),
+        },
+      )
+      .setOrigin(0.5)
+    this.shadow(title)
+    this.shadow(rewardText)
+    layer.add([title, rewardText])
+
     addOutlineButton(this, {
       x: VIEW.W / 2,
       y: VIEW.H / 2 + 42,
@@ -897,8 +945,58 @@ export class MapScene extends Phaser.Scene {
         this.journal.push(
           `Сундук c${node.column}: +${reward.gold} золота, +${reward.stones} камень`,
         )
-        this.advanceOrFail(node)
+        this.showChestResult(node, reward)
       },
+    })
+  }
+
+  private showChestResult(
+    node: GraphNode,
+    reward: { gold: number; stones: number },
+  ): void {
+    const layer = this.overlayLayer('event-chest')
+    this.eventPlaque(layer, 760, 420, L.color.gold)
+
+    const title = this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук открыт · c${node.column}`, {
+        fontFamily: L.family.serif,
+        fontSize: L.font.title,
+        color: colorToCss(L.color.gold),
+      })
+      .setOrigin(0.5)
+    const rewardText = this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 58,
+        `+${reward.gold} золота · +${reward.stones} камень`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.h2,
+          color: colorToCss(L.color.ink),
+        },
+      )
+      .setOrigin(0.5)
+    const hint = this.add
+      .text(VIEW.W / 2, VIEW.H / 2 - 16, 'Добыча добавлена в забег', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      })
+      .setOrigin(0.5)
+    this.shadow(title)
+    this.shadow(rewardText)
+    this.shadow(hint)
+    layer.add([title, rewardText, hint])
+
+    addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y: VIEW.H / 2 + 74,
+      width: 260,
+      height: 58,
+      label: 'Дальше',
+      primary: true,
+      parent: layer,
+      onClick: () => this.advanceOrFail(node),
     })
   }
 
@@ -966,66 +1064,67 @@ export class MapScene extends Phaser.Scene {
 
   private showTrapResult(node: GraphNode, result: TrapResult): void {
     audio.play(result.hit ? 'trapHit' : 'trapDodge')
-    const layer = this.overlayLayer()
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, 900, 520, L.color.surface2)
-        .setStrokeStyle(L.panel.strongStrokeWidth, result.hit ? L.color.danger : L.color.success),
+    const layer = this.overlayLayer('event-trap')
+    this.eventPlaque(
+      layer,
+      900,
+      520,
+      result.hit ? L.color.danger : L.color.success,
     )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          VIEW.H / 2 - 176,
-          result.hit ? 'Ловушка сработала' : 'Ловушка не сработала',
-          {
-            fontFamily: L.family.serif,
-            fontSize: L.font.title,
-            color: colorToCss(result.hit ? L.color.danger : L.color.success),
-          },
-        )
-        .setOrigin(0.5),
-    )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          VIEW.H / 2 - 110,
-          `Колонка c${node.column} · шанс ${Math.round(result.chance * 100)}% · урон ${result.damage}`,
-          {
-            fontFamily: L.family.sans,
-            fontSize: L.font.body,
-            color: colorToCss(L.color.dim),
-          },
-        )
-        .setOrigin(0.5),
-    )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          VIEW.H / 2 - 58,
-          result.hit
-            ? `${this.cardName(result.cardId)}: −${result.damage} HP · осталось ${result.hpAfter}`
-            : `${this.cardName(result.cardId)}: увернулась`,
-          {
-            fontFamily: L.family.sans,
-            fontSize: L.font.h2,
-            color: colorToCss(result.hit ? L.color.danger : L.color.success),
-          },
-        )
-        .setOrigin(0.5),
-    )
-    if (result.died) {
-      layer.add(
-        this.add
-          .text(VIEW.W / 2, VIEW.H / 2 - 10, `${this.cardName(result.cardId)} погибла`, {
-            fontFamily: L.family.sans,
-            fontSize: L.font.body,
-            color: colorToCss(L.color.danger),
-          })
-          .setOrigin(0.5),
+
+    const title = this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 176,
+        result.hit ? 'Ловушка сработала' : 'Ловушка не сработала',
+        {
+          fontFamily: L.family.serif,
+          fontSize: L.font.title,
+          color: colorToCss(result.hit ? L.color.danger : L.color.success),
+        },
       )
+      .setOrigin(0.5)
+    const detail = this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 110,
+        `Колонка c${node.column} · шанс ${Math.round(result.chance * 100)}% · урон ${result.damage}`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.dim),
+        },
+      )
+      .setOrigin(0.5)
+    const outcome = this.add
+      .text(
+        VIEW.W / 2,
+        VIEW.H / 2 - 58,
+        result.hit
+          ? `${this.cardName(result.cardId)}: −${result.damage} HP · осталось ${result.hpAfter}`
+          : `${this.cardName(result.cardId)}: увернулась`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.h2,
+          color: colorToCss(result.hit ? L.color.danger : L.color.success),
+        },
+      )
+      .setOrigin(0.5)
+    this.shadow(title)
+    this.shadow(detail)
+    this.shadow(outcome)
+    layer.add([title, detail, outcome])
+
+    if (result.died) {
+      const died = this.add
+        .text(VIEW.W / 2, VIEW.H / 2 - 10, `${this.cardName(result.cardId)} погибла`, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.danger),
+        })
+        .setOrigin(0.5)
+      this.shadow(died)
+      layer.add(died)
     }
 
     this.journal.push(

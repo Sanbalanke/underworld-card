@@ -60,6 +60,7 @@ interface RunResult {
   pathColumns: number[]
   fights: number
   traps: number
+  trapHits: number
   chests: number
   skips: number
   gold: number
@@ -82,6 +83,7 @@ interface Tally {
   pathLength: number
   fights: number
   traps: number
+  trapHits: number
   chests: number
   skips: number
   skipRuns: number
@@ -105,6 +107,7 @@ function emptyTally(): Tally {
     pathLength: 0,
     fights: 0,
     traps: 0,
+    trapHits: 0,
     chests: 0,
     skips: 0,
     skipRuns: 0,
@@ -128,6 +131,7 @@ function addRun(tally: Tally, result: RunResult): void {
   tally.pathLength += result.pathColumns.length - 1
   tally.fights += result.fights
   tally.traps += result.traps
+  tally.trapHits += result.trapHits
   tally.chests += result.chests
   tally.skips += result.skips
   if (result.skips > 0) tally.skipRuns += 1
@@ -314,6 +318,7 @@ function simulateRun(
     pathColumns: [run.graph.nodes.find((node) => node.id === run.currentNode)!.column],
     fights: 0,
     traps: 0,
+    trapHits: 0,
     chests: 0,
     skips: 0,
     gold: 0,
@@ -377,6 +382,7 @@ function simulateRun(
     if (node.type === 'trap') {
       result.traps += 1
       const trap = resolveTrap(run, node, cardId)
+      if (trap.hit) result.trapHits += 1
       if (TRACE) {
         console.log(
           `TRACE trap hit=${trap.hit} chance=${fmt(trap.chance * 100)} dmg=${trap.damage} hpAfter=${trap.hpAfter} died=${trap.died}`,
@@ -557,13 +563,13 @@ function duelWinrates(
 function printRunTable(title: string, rows: Array<{ label: string; tally: Tally }>): void {
   console.log(`\n### ${title}\n`)
   console.log(
-    '| Профиль | Успех | Cleared | Evacuated | Failed | Бои | Ловушки | Сундуки | Путь | Skip+2 (забеги) | Золото | Камни | XP удары | XP исход |',
+    '| Профиль | Успех | Cleared | Evacuated | Failed | Бои | Ловушки | Ловушки: попадания | Сундуки | Путь | Skip+2 (забеги) | Золото | Камни | XP удары | XP исход |',
   )
-  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
   for (const row of rows) {
     const t = row.tally
     console.log(
-      `| ${row.label} | ${fmt(percent(t.cleared + t.evacuated, t.runs))}% | ${fmt(percent(t.cleared, t.runs))}% | ${fmt(percent(t.evacuated, t.runs))}% | ${fmt(percent(t.failed, t.runs))}% | ${fmt(t.fights / t.runs, 2)} | ${fmt(t.traps / t.runs, 2)} | ${fmt(t.chests / t.runs, 2)} | ${fmt(t.pathLength / t.runs, 2)} | ${fmt(percent(t.skipRuns, t.runs))}% | ${fmt(t.gold / t.runs, 0)} | ${fmt(t.stones / t.runs, 2)} | ${fmt(t.hitXp / t.runs, 1)} | ${fmt(t.outcomeXp / t.runs, 1)} |`,
+      `| ${row.label} | ${fmt(percent(t.cleared + t.evacuated, t.runs))}% | ${fmt(percent(t.cleared, t.runs))}% | ${fmt(percent(t.evacuated, t.runs))}% | ${fmt(percent(t.failed, t.runs))}% | ${fmt(t.fights / t.runs, 2)} | ${fmt(t.traps / t.runs, 2)} | ${fmt(percent(t.trapHits, t.traps))}% | ${fmt(t.chests / t.runs, 2)} | ${fmt(t.pathLength / t.runs, 2)} | ${fmt(percent(t.skipRuns, t.runs))}% | ${fmt(t.gold / t.runs, 0)} | ${fmt(t.stones / t.runs, 2)} | ${fmt(t.hitXp / t.runs, 1)} | ${fmt(t.outcomeXp / t.runs, 1)} |`,
     )
   }
 }

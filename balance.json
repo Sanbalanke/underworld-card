@@ -136,7 +136,7 @@
     "skipChance": 0.5,
     "branchChestChance": 0.5,
     "enemyShare": 0.65,
-    "trapInit": [4, 7],
+    "trapInit": [7, 10],
     "trapChancePerPointPercent": 10,
     "trapDamagePercentPerColumn": 10,
     "density": [

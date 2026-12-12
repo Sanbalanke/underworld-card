@@ -41,7 +41,7 @@ export interface GraphNode {
   type: GraphNodeType
   /** Enemy snapshot for enemy and boss nodes. */
   enemy?: Combatant
-  /** Seeded trap strength (4..7); only trap nodes have it. */
+  /** Seeded trap strength (7..10); only trap nodes have it. */
   trapInit?: number
 }
 
