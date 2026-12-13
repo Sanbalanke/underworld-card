@@ -1,6 +1,15 @@
 import Phaser from 'phaser'
+import { balance } from '../engine/balance.ts'
 import { loadCards } from '../engine/cards.ts'
-import { buyCard, ensureShop, listOffers, type ShopEntry } from '../engine/economy.ts'
+import {
+  buyCard,
+  canRerollShop,
+  ensureShop,
+  listOffers,
+  rerollShop,
+  type ShopEntry,
+  type ShopRerollBlockReason,
+} from '../engine/economy.ts'
 import { MetaStore } from '../engine/meta.ts'
 import type { Card } from '../engine/types.ts'
 import { CardView, type CardVM } from './CardView.ts'
@@ -68,12 +77,17 @@ export class ShopScene extends Phaser.Scene {
       shadow: TEXT_SHADOW,
     })
 
-    this.add.text(L.margin, 70, 'Три предложения · сток обновляется после забега', {
-      fontFamily: L.family.sans,
-      fontSize: L.font.small,
-      color: colorToCss(L.color.dim),
-      shadow: TEXT_SHADOW,
-    })
+    this.add.text(
+      L.margin,
+      70,
+      `Три предложения · обновление за ${balance.economy.shopRerollStoneCost} камень · сток после забега`,
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+        shadow: TEXT_SHADOW,
+      },
+    )
 
     addSceneNav(this, SCENES.shop)
 
@@ -111,13 +125,14 @@ export class ShopScene extends Phaser.Scene {
 
     if (offers.length === 0) {
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2, 'Все карты уже в коллекции', {
+        .text(VIEW.W / 2, VIEW.H / 2, 'Все карты собраны', {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
           color: colorToCss(L.color.dim),
           shadow: TEXT_SHADOW,
         })
         .setOrigin(0.5)
+      this.buildReroll(false)
       return
     }
 
@@ -129,6 +144,42 @@ export class ShopScene extends Phaser.Scene {
       const x = startX + index * (CARD_W + OFFER_GAP)
       this.buildOffer(offer, x)
     })
+
+    this.buildReroll(true)
+  }
+
+  private buildReroll(showReason: boolean): void {
+    const availability = canRerollShop(this.store.state, this.cards)
+    const buttonY = VIEW.H - 92
+    const reason = this.rerollReason(availability.reason)
+
+    if (showReason && reason) {
+      this.add
+        .text(VIEW.W / 2, buttonY - 42, reason, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.warning),
+          shadow: TEXT_SHADOW,
+        })
+        .setOrigin(0.5)
+    }
+
+    addOutlineButton(this, {
+      x: VIEW.W / 2,
+      y: buttonY,
+      width: 440,
+      height: 56,
+      label: `Обновить ассортимент · ${availability.cost} камень`,
+      enabled: availability.active,
+      onClick: () => this.reroll(),
+    })
+  }
+
+  private rerollReason(reason: ShopRerollBlockReason | null): string | null {
+    if (reason === 'no-unowned') return 'Все карты собраны'
+    if (reason === 'no-alternatives') return 'Нет других необретённых карт'
+    if (reason === 'not-enough-stones') return 'Не хватает камней'
+    return null
   }
 
   private buildOffer(offer: ShopEntry, x: number): void {
@@ -185,6 +236,14 @@ export class ShopScene extends Phaser.Scene {
 
   private buy(cardId: string): void {
     const result = buyCard(this.store.state, cardId, this.cards)
+    if (!result.ok) return
+
+    this.store.save()
+    restartScene(this)
+  }
+
+  private reroll(): void {
+    const result = rerollShop(this.store.state, this.cards)
     if (!result.ok) return
 
     this.store.save()

@@ -26,7 +26,7 @@ import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
 import { audio } from './audio.ts'
-import { beginScene, restartScene, startScene } from './transitions.ts'
+import { beginScene, startScene } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
 const SLOT_SCALE = L.squadCardScale
@@ -59,6 +59,8 @@ interface OwnedEntry {
 export class SquadScene extends Phaser.Scene {
   private store!: MetaStore
   private cards: Card[] = []
+  private panelLayer: Phaser.GameObjects.Container | null = null
+  private slotsLayer: Phaser.GameObjects.Container | null = null
 
   constructor() {
     super(SCENES.squad)
@@ -84,10 +86,29 @@ export class SquadScene extends Phaser.Scene {
       selectedSlot = null
     }
 
+    this.panelLayer = null
+    this.slotsLayer = null
+
     addSceneBackground(this, 'squad')
     this.buildHeader()
     this.buildPanel()
-    this.buildSlots()
+    this.refresh()
+  }
+
+  /**
+   * Rebuilds only the mutable squad UI (panel content and card slots). The
+   * background, header and panel frame stay on screen, so adding or removing a
+   * card no longer restarts the scene or flashes through a blank frame.
+   */
+  private refresh(): void {
+    this.panelLayer?.destroy(true)
+    this.slotsLayer?.destroy(true)
+
+    this.panelLayer = this.add.container(0, 0)
+    this.buildPanelContent(this.panelLayer)
+
+    this.slotsLayer = this.add.container(0, 0)
+    this.buildSlots(this.slotsLayer)
   }
 
   private buildHeader(): void {
@@ -134,31 +155,41 @@ export class SquadScene extends Phaser.Scene {
         L.background.panelAlpha,
       )
       .setStrokeStyle(2, L.color.line)
-
-    const active = bannerFactions(this.store.state.squad, this.cards)
-    this.buildBanner(active)
-    this.buildCollection(active)
-    this.buildStatus()
   }
 
-  private buildBanner(active: readonly Faction[]): void {
-    this.add.text(PANEL_X0, 112, 'Знамя отряда', {
-      fontFamily: L.family.serif,
-      fontSize: L.font.h2,
-      color: colorToCss(L.color.ink),
-    })
-    this.add.text(
-      PANEL_X0,
-      142,
-      active.length > 0 ? 'Баннеры боссов активны' : 'Без босса знамя пусто · трейты неактивны',
-      {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(active.length > 0 ? L.color.success : L.color.dim),
-      },
+  private buildPanelContent(layer: Phaser.GameObjects.Container): void {
+    const active = bannerFactions(this.store.state.squad, this.cards)
+    this.buildBanner(layer, active)
+    this.buildCollection(layer, active)
+    this.buildStatus(layer)
+  }
+
+  private buildBanner(
+    layer: Phaser.GameObjects.Container,
+    active: readonly Faction[],
+  ): void {
+    layer.add(
+      this.add.text(PANEL_X0, 112, 'Знамя отряда', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.ink),
+      }),
+    )
+    layer.add(
+      this.add.text(
+        PANEL_X0,
+        142,
+        active.length > 0 ? 'Баннеры боссов активны' : 'Без босса знамя пусто · трейты неактивны',
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(active.length > 0 ? L.color.success : L.color.dim),
+        },
+      ),
     )
 
     const graphics = this.add.graphics()
+    layer.add(graphics)
     const spacing = 76
     const iconY = 204
     const startX = PANEL_MID - ((FACTIONS.length - 1) * spacing) / 2
@@ -181,40 +212,51 @@ export class SquadScene extends Phaser.Scene {
       graphics.strokeCircle(x, iconY, 26)
       drawFactionIcon(graphics, faction, x, iconY, enabled ? color : L.color.mute)
 
-      this.add
-        .text(x, iconY + 36, FACTION_LABELS[faction], {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(enabled ? color : L.color.mute),
-        })
-        .setOrigin(0.5)
+      layer.add(
+        this.add
+          .text(x, iconY + 36, FACTION_LABELS[faction], {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(enabled ? color : L.color.mute),
+          })
+          .setOrigin(0.5),
+      )
     })
   }
 
-  private buildCollection(active: readonly Faction[]): void {
-    this.add.text(PANEL_X0, 300, 'Коллекция', {
-      fontFamily: L.family.serif,
-      fontSize: L.font.h2,
-      color: colorToCss(L.color.ink),
-    })
+  private buildCollection(
+    layer: Phaser.GameObjects.Container,
+    active: readonly Faction[],
+  ): void {
+    layer.add(
+      this.add.text(PANEL_X0, 300, 'Коллекция', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.ink),
+      }),
+    )
 
     const hint =
       selectedSlot === null
         ? 'Клик по пустому слоту выбирает класс'
         : `Слот: ${CLASS_LABELS[SQUAD_SLOT_CLASSES[selectedSlot]]}`
-    this.add.text(PANEL_X0, 328, hint, {
-      fontFamily: L.family.sans,
-      fontSize: L.font.small,
-      color: colorToCss(selectedSlot === null ? L.color.dim : L.color.gold),
-    })
+    layer.add(
+      this.add.text(PANEL_X0, 328, hint, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(selectedSlot === null ? L.color.dim : L.color.gold),
+      }),
+    )
 
     if (notice) {
-      this.add.text(PANEL_X0, 352, notice, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.tiny,
-        color: colorToCss(L.color.warning),
-        wordWrap: { width: PANEL_W, useAdvancedWrap: true },
-      })
+      layer.add(
+        this.add.text(PANEL_X0, 352, notice, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.warning),
+          wordWrap: { width: PANEL_W, useAdvancedWrap: true },
+        }),
+      )
     }
 
     const entries = this.ownedEntries().filter(
@@ -224,24 +266,33 @@ export class SquadScene extends Phaser.Scene {
     )
 
     if (entries.length === 0) {
-      this.add.text(PANEL_X0, COLLECTION_TOP, 'Нет подходящих карт', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.body,
-        color: colorToCss(L.color.mute),
-      })
+      layer.add(
+        this.add.text(PANEL_X0, COLLECTION_TOP, 'Нет подходящих карт', {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.mute),
+        }),
+      )
       return
     }
 
     entries.slice(0, MAX_ROWS).forEach((entry, index) => {
-      this.buildCollectionRow(entry, COLLECTION_TOP + index * ROW_H, active)
+      this.buildCollectionRow(layer, entry, COLLECTION_TOP + index * ROW_H, active)
     })
 
     if (entries.length > MAX_ROWS) {
-      this.add.text(PANEL_X0, COLLECTION_TOP + MAX_ROWS * ROW_H, `Ещё ${entries.length - MAX_ROWS}`, {
-        fontFamily: L.family.sans,
-        fontSize: L.font.tiny,
-        color: colorToCss(L.color.mute),
-      })
+      layer.add(
+        this.add.text(
+          PANEL_X0,
+          COLLECTION_TOP + MAX_ROWS * ROW_H,
+          `Ещё ${entries.length - MAX_ROWS}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(L.color.mute),
+          },
+        ),
+      )
     }
   }
 
@@ -256,7 +307,12 @@ export class SquadScene extends Phaser.Scene {
     return entries
   }
 
-  private buildCollectionRow(entry: OwnedEntry, y: number, active: readonly Faction[]): void {
+  private buildCollectionRow(
+    layer: Phaser.GameObjects.Container,
+    entry: OwnedEntry,
+    y: number,
+    active: readonly Faction[],
+  ): void {
     const { card, owned } = entry
     const color = FACTION_COLORS[card.faction]
     const row = this.add
@@ -268,8 +324,10 @@ export class SquadScene extends Phaser.Scene {
       audio.play('press')
       this.place(card.id)
     })
+    layer.add(row)
 
     const graphics = this.add.graphics()
+    layer.add(graphics)
     const iconX = PANEL_X0 + 24
     graphics.fillStyle(L.color.overlay, 1)
     graphics.fillCircle(iconX, y, 15)
@@ -282,24 +340,28 @@ export class SquadScene extends Phaser.Scene {
       graphics.strokeCircle(iconX, y, 18)
     }
 
-    this.add.text(PANEL_X0 + 48, y - 12, card.name, {
-      fontFamily: L.family.sans,
-      fontSize: L.font.small,
-      color: colorToCss(L.color.ink),
-    })
-    this.add.text(
-      PANEL_X0 + 48,
-      y + 6,
-      `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]} · ур. ${owned.level}`,
-      {
+    layer.add(
+      this.add.text(PANEL_X0 + 48, y - 12, card.name, {
         fontFamily: L.family.sans,
-        fontSize: L.font.tiny,
-        color: colorToCss(L.color.dim),
-      },
+        fontSize: L.font.small,
+        color: colorToCss(L.color.ink),
+      }),
+    )
+    layer.add(
+      this.add.text(
+        PANEL_X0 + 48,
+        y + 6,
+        `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]} · ур. ${owned.level}`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.dim),
+        },
+      ),
     )
   }
 
-  private buildStatus(): void {
+  private buildStatus(layer: Phaser.GameObjects.Container): void {
     const squad = this.store.state.squad
     const filled = squadFilledCount(squad)
     const canEnter = canEnterDungeon(squad, this.cards)
@@ -308,12 +370,14 @@ export class SquadScene extends Phaser.Scene {
       ? `Заполнено ${filled}/${SQUAD_SIZE} · полный отряд 2/2/2/2/1`
       : `Заполнено ${filled}/${SQUAD_SIZE} · для входа хватит 1 карты`
 
-    this.add.text(PANEL_X0, 920, text, {
-      fontFamily: L.family.sans,
-      fontSize: L.font.small,
-      color: colorToCss(canEnter ? L.color.success : L.color.warning),
-      wordWrap: { width: PANEL_W, useAdvancedWrap: true },
-    })
+    layer.add(
+      this.add.text(PANEL_X0, 920, text, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(canEnter ? L.color.success : L.color.warning),
+        wordWrap: { width: PANEL_W, useAdvancedWrap: true },
+      }),
+    )
 
     addOutlineButton(this, {
       x: PANEL_MID,
@@ -324,11 +388,12 @@ export class SquadScene extends Phaser.Scene {
       enabled: canEnter,
       primary: canEnter,
       fontSize: L.font.h2,
+      parent: layer,
       onClick: () => startScene(this, SCENES.dungeon),
     })
   }
 
-  private buildSlots(): void {
+  private buildSlots(layer: Phaser.GameObjects.Container): void {
     const active = bannerFactions(this.store.state.squad, this.cards)
     const groups = SQUAD_SLOT_CLASSES.filter(
       (cls, index, all) => all.indexOf(cls) === index,
@@ -346,23 +411,26 @@ export class SquadScene extends Phaser.Scene {
         .filter((entry) => entry.slotClass === cls)
       const x = gridLeft + column * (SLOT_W + COLUMN_GAP)
 
-      this.add
-        .text(x + SLOT_W / 2, GRID_TOP - 34, `${CLASS_LABELS[cls]} · ${slots.length}`, {
-          fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0.5)
+      layer.add(
+        this.add
+          .text(x + SLOT_W / 2, GRID_TOP - 34, `${CLASS_LABELS[cls]} · ${slots.length}`, {
+            fontFamily: L.family.serif,
+            fontSize: L.font.h2,
+            color: colorToCss(L.color.ink),
+          })
+          .setOrigin(0.5),
+      )
 
       slots.forEach((entry, row) => {
         const rowOffset = (maxRows - slots.length) / 2
         const y = GRID_TOP + (row + rowOffset) * (SLOT_H + L.gap * 2)
-        this.buildSlot(entry.slot, cls, x, y, active)
+        this.buildSlot(layer, entry.slot, cls, x, y, active)
       })
     })
   }
 
   private buildSlot(
+    layer: Phaser.GameObjects.Container,
     slot: number,
     cls: CombatClass,
     x: number,
@@ -371,6 +439,7 @@ export class SquadScene extends Phaser.Scene {
   ): void {
     const selected = selectedSlot === slot
     const graphics = this.add.graphics()
+    layer.add(graphics)
     graphics.fillStyle(L.color.surface2, 0.65)
     graphics.fillRoundedRect(x - 10, y - 10, SLOT_W + 20, SLOT_H + 20, 18)
     graphics.lineStyle(selected ? 3 : 2, selected ? L.color.gold : L.color.line, 1)
@@ -395,36 +464,43 @@ export class SquadScene extends Phaser.Scene {
         audio.play('press')
         this.clearSlot(slot)
       })
+      layer.add(view)
       return
     }
 
-    this.add
-      .text(x + SLOT_W / 2, y + SLOT_H / 2 - 16, CLASS_GLYPHS[cls], {
-        fontFamily: L.family.sans,
-        fontSize: '42px',
-        color: colorToCss(selected ? L.color.gold : L.color.mute),
-      })
-      .setOrigin(0.5)
-    this.add
-      .text(
-        x + SLOT_W / 2,
-        y + SLOT_H / 2 + 26,
-        selected ? 'Выберите карту' : cls === 'boss' ? 'Пусто (опционально)' : 'Пусто',
-        {
+    layer.add(
+      this.add
+        .text(x + SLOT_W / 2, y + SLOT_H / 2 - 16, CLASS_GLYPHS[cls], {
           fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(selected ? L.color.gold : L.color.dim),
-        },
-      )
-      .setOrigin(0.5)
+          fontSize: '42px',
+          color: colorToCss(selected ? L.color.gold : L.color.mute),
+        })
+        .setOrigin(0.5),
+    )
+    layer.add(
+      this.add
+        .text(
+          x + SLOT_W / 2,
+          y + SLOT_H / 2 + 26,
+          selected ? 'Выберите карту' : cls === 'boss' ? 'Пусто (опционально)' : 'Пусто',
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(selected ? L.color.gold : L.color.dim),
+          },
+        )
+        .setOrigin(0.5),
+    )
 
-    this.add
-      .rectangle(x + SLOT_W / 2, y + SLOT_H / 2, SLOT_W, SLOT_H, 0xffffff, 0.001)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => {
-        audio.play('press')
-        this.selectSlot(slot)
-      })
+    layer.add(
+      this.add
+        .rectangle(x + SLOT_W / 2, y + SLOT_H / 2, SLOT_W, SLOT_H, 0xffffff, 0.001)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => {
+          audio.play('press')
+          this.selectSlot(slot)
+        }),
+    )
   }
 
   private vmFor(card: Card, owned: OwnedCard, active: readonly Faction[]): CardVM {
@@ -455,7 +531,7 @@ export class SquadScene extends Phaser.Scene {
   private selectSlot(slot: number): void {
     selectedSlot = slot
     notice = ''
-    restartScene(this)
+    this.refresh()
   }
 
   private clearSlot(slot: number): void {
@@ -464,7 +540,7 @@ export class SquadScene extends Phaser.Scene {
     })
     selectedSlot = null
     notice = ''
-    restartScene(this)
+    this.refresh()
   }
 
   private place(cardId: string): void {
@@ -484,7 +560,7 @@ export class SquadScene extends Phaser.Scene {
 
     if (target < 0) {
       notice = `Нет свободного слота: ${CLASS_LABELS[card.cls]}`
-      restartScene(this)
+      this.refresh()
       return
     }
 
@@ -493,6 +569,6 @@ export class SquadScene extends Phaser.Scene {
     })
     selectedSlot = null
     notice = ''
-    restartScene(this)
+    this.refresh()
   }
 }

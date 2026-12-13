@@ -32,9 +32,10 @@ export interface ShopEntry {
 }
 
 /**
- * Cards that may appear in the shop. Bosses are excluded on purpose: they are
- * unlocked through progression (T-10), not bought, so selling them would skip
- * the faction unlock rule.
+ * Cards that may appear in the shop: every card the player does not own yet.
+ * Bosses stay out of the shelf because they are unlocked through progression
+ * (2 faction cards at level 2), not bought. The pool shrinks as cards enter
+ * `owned`, so bought or otherwise acquired cards can never be offered again.
  */
 function shopCandidates(state: MetaState, cards: readonly Card[]): Card[] {
   const owned = new Set(state.owned.map((item) => item.cardId))
@@ -50,9 +51,12 @@ function generateOffers(
   state: MetaState,
   seed: number,
   cards: readonly Card[],
+  exclude: ReadonlySet<string> = new Set(),
 ): ShopOffer[] {
   const rng = mulberry32(seed)
-  const candidates = shopCandidates(state, cards)
+  const candidates = shopCandidates(state, cards).filter(
+    (card) => !exclude.has(card.id),
+  )
 
   // Seeded Fisher-Yates: the same shop seed always yields the same stock.
   for (let index = candidates.length - 1; index > 0; index -= 1) {
@@ -93,6 +97,87 @@ function stockKey(offers: readonly ShopOffer[]): string {
     .map((offer) => offer.cardId)
     .sort()
     .join('|')
+}
+
+export type ShopRerollBlockReason =
+  | 'not-enough-stones'
+  | 'no-unowned'
+  | 'no-alternatives'
+
+export interface ShopRerollState {
+  active: boolean
+  reason: ShopRerollBlockReason | null
+  cost: number
+}
+
+export interface ShopRerollResult extends ShopRerollState {
+  ok: boolean
+  stones: number
+}
+
+/**
+ * Whether the manual reroll button can be used. It needs a stone and at least
+ * one unowned card that is not already on the current shelf, so every reroll
+ * is guaranteed to show different cards.
+ */
+export function canRerollShop(
+  state: MetaState,
+  cards: readonly Card[] = loadCards(),
+): ShopRerollState {
+  const cost = balance.economy.shopRerollStoneCost
+  const candidates = shopCandidates(state, cards)
+
+  if (candidates.length === 0) {
+    return { active: false, reason: 'no-unowned', cost }
+  }
+
+  const current = new Set((state.shop?.offers ?? []).map((offer) => offer.cardId))
+  if (!candidates.some((card) => !current.has(card.id))) {
+    return { active: false, reason: 'no-alternatives', cost }
+  }
+
+  if (state.stones < cost) {
+    return { active: false, reason: 'not-enough-stones', cost }
+  }
+
+  return { active: true, reason: null, cost }
+}
+
+/**
+ * Spends one stone and replaces the shelf with a seeded roll from unowned
+ * cards, excluding everything currently on the shelf. A blocked reroll never
+ * changes the stock or the stone balance.
+ */
+export function rerollShop(
+  state: MetaState,
+  cards: readonly Card[] = loadCards(),
+): ShopRerollResult {
+  const availability = canRerollShop(state, cards)
+  if (!availability.active) {
+    return {
+      ok: false,
+      active: false,
+      reason: availability.reason,
+      cost: availability.cost,
+      stones: state.stones,
+    }
+  }
+
+  const current = new Set((state.shop?.offers ?? []).map((offer) => offer.cardId))
+  const baseSeed = state.shop?.seed ?? balance.combat.defaultSeed
+  const seed = (baseSeed + 1) >>> 0
+  const offers = generateOffers(state, seed, cards, current)
+
+  state.stones -= availability.cost
+  state.shop = { seed, offers }
+
+  return {
+    ok: true,
+    active: true,
+    reason: null,
+    cost: availability.cost,
+    stones: state.stones,
+  }
 }
 
 /**

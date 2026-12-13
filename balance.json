@@ -67,6 +67,7 @@
     "tournamentBetPerRound": 100,
     "cardPriceRange": [150, 300],
     "shopSize": 3,
+    "shopRerollStoneCost": 1,
     "stoneCostLevel2": 1,
     "stoneCostLevel3": 3
   },

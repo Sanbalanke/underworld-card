@@ -133,6 +133,8 @@ export interface EconomyConfig {
   tournamentBetPerRound: number
   cardPriceRange: number[]
   shopSize: number
+  /** Stones charged for a manual shop reroll (SHOP-01). */
+  shopRerollStoneCost: number
   stoneCostLevel2: number
   stoneCostLevel3: number
 }
