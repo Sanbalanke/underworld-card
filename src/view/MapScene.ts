@@ -35,19 +35,22 @@ import {
   type GraphRun,
   type RunResolution,
 } from '../engine/dungeonMeta.ts'
+import { enemyTraitsFor } from '../engine/dungeon.ts'
 import { MetaStore } from '../engine/meta.ts'
 import { xpProgress } from '../engine/progression.ts'
+import { COIN_FLIP_THRESHOLD, mulberry32 } from '../engine/rng.ts'
 import {
   bannerFactions,
   baseCardId,
   canEnterDungeon,
   squadRunCards,
 } from '../engine/squad.ts'
-import type { Card, CombatClass } from '../engine/types.ts'
+import type { Card, CombatClass, Faction } from '../engine/types.ts'
 import { xpFromHits } from '../engine/xp.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
+import { clampScroll, dragScroll } from './collectionLayout.ts'
 import { CombatRunner } from './combatRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { EventFeed } from './eventFeed.ts'
@@ -56,9 +59,12 @@ import { addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
   ARTIFACT_LABELS,
+  CLASS_LABELS,
+  FACTION_LABELS,
   colorToCss,
   defaultSpeed,
   formatEvent,
+  matrixHints,
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
@@ -67,6 +73,7 @@ import { SCENES } from './routing.ts'
 import {
   addEventPanelBackground,
   addSceneBackground,
+  addSceneBackgroundCover,
   dungeonBackgroundName,
   preloadSceneBackground,
   type EventBackgroundName,
@@ -100,6 +107,31 @@ const MAP_WIDTH = MAP_RIGHT - MAP_LEFT
 const NODE_RADIUS = 28
 const DUEL_SCALE = 0.9
 const DUEL_RESULT_DELAY_MS = 500
+
+/** DUN-06 full-screen duel picker geometry. */
+const PICKER_COLUMNS = 4
+const PICKER_GAP_X = 48
+const PICKER_GAP_Y = 30
+const PICKER_VIEW_TOP = 128
+const PICKER_VIEW_BOTTOM = VIEW.H - 96
+const PICKER_GRID_TOP = PICKER_VIEW_TOP + 16
+const PICKER_BADGE_H = 24
+const PICKER_RIGHT_EDGE = PANEL_X - L.edge
+
+/** TR-01 trait names shown on the enemy info panel. */
+const TRAIT_TITLES: Record<Faction, string> = {
+  light: 'подавление',
+  darkness: 'воскрешение',
+  horde: 'берсерк',
+  demon: 'кража',
+}
+
+const TRAIT_TYPES: Record<Faction, string> = {
+  light: 'suppress',
+  darkness: 'revive',
+  horde: 'berserk',
+  demon: 'steal',
+}
 
 const NODE_GLYPHS: Record<GraphNodeType, string> = {
   entrance: '⚒',
@@ -160,6 +192,8 @@ export class MapScene extends Phaser.Scene {
   private busy = false
   private journal: string[] = []
   private overlay: Phaser.GameObjects.Container | null = null
+  /** Global input hooks owned by the current overlay and removed on close. */
+  private overlayCleanup: (() => void) | null = null
   private backgroundName: SceneBackgroundName = 'dungeon1'
 
   constructor() {
@@ -193,6 +227,8 @@ export class MapScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.duel?.runner.stop()
       this.duel = null
+      this.overlayCleanup?.()
+      this.overlayCleanup = null
       this.overlay = null
     })
 
@@ -722,6 +758,8 @@ export class MapScene extends Phaser.Scene {
   }
 
   private clearOverlay(): void {
+    this.overlayCleanup?.()
+    this.overlayCleanup = null
     if (this.overlay) {
       this.tweens.killTweensOf(this.overlay)
       this.overlay.destroy(true)
@@ -822,58 +860,35 @@ export class MapScene extends Phaser.Scene {
     const run = this.run
     if (!run) return
 
-    const isTrap = node.type === 'trap'
-    const layer = this.overlayLayer(isTrap)
-    if (isTrap) {
-      this.eventPlaque(layer, 1520, 880, L.color.warning, 'event-trap')
-      this.contentPlaque(layer, VIEW.W / 2, 136, 980, 72)
-    } else {
-      layer.add(
-        this.add
-          .rectangle(VIEW.W / 2, VIEW.H / 2, 1520, 880, L.color.surface2)
-          .setStrokeStyle(
-            L.panel.strongStrokeWidth,
-            node.type === 'boss' ? L.color.danger : L.color.line,
-          ),
-      )
+    // DUN-06: duels use the full-canvas picker; traps keep their framed event
+    // overlay because they have no enemy preview.
+    if (node.type !== 'trap') {
+      this.showDuelCardPicker(node, cardIds)
+      return
     }
-    const heading =
-      node.type === 'boss'
-        ? `Босс · колонка c${node.column}`
-        : node.type === 'trap'
-          ? `Ловушка · колонка c${node.column}`
-          : `Враг · колонка c${node.column}`
-    const hint =
-      node.type === 'boss'
-        ? 'В бой идёт только живая босс-карта'
-        : node.type === 'trap'
-          ? 'Выберите карту, которая проверит ловушку'
-          : 'Выберите карту для дуэли'
+
+    const layer = this.overlayLayer(true)
+    this.eventPlaque(layer, 1520, 880, L.color.warning, 'event-trap')
+    this.contentPlaque(layer, VIEW.W / 2, 136, 980, 72)
 
     const headingText = this.add
-      .text(VIEW.W / 2, 112, heading, {
+      .text(VIEW.W / 2, 112, `Ловушка · колонка c${node.column}`, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
-        color: colorToCss(
-          node.type === 'boss'
-            ? L.color.danger
-            : node.type === 'trap'
-              ? L.color.warning
-              : L.color.gold,
-        ),
+        color: colorToCss(L.color.warning),
       })
       .setOrigin(0.5)
-    if (isTrap) this.shadow(headingText)
+    this.shadow(headingText)
     layer.add(headingText)
 
     const hintText = this.add
-      .text(VIEW.W / 2, 152, hint, {
+      .text(VIEW.W / 2, 152, 'Выберите карту, которая проверит ловушку', {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
       })
       .setOrigin(0.5)
-    if (isTrap) this.shadow(hintText)
+    this.shadow(hintText)
     layer.add(hintText)
 
     const gap = 30
@@ -895,11 +910,7 @@ export class MapScene extends Phaser.Scene {
         .on('pointerdown', () => {
           audio.play('deploy')
           this.clearOverlay()
-          if (node.type === 'trap') {
-            this.rollTrap(node, cardId)
-          } else {
-            this.startDuel(node, cardId)
-          }
+          this.rollTrap(node, cardId)
         })
       layer.add(card)
 
@@ -908,21 +919,19 @@ export class MapScene extends Phaser.Scene {
       ring.strokeRoundedRect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, 16)
       layer.add(ring)
 
-      if (node.type === 'trap') {
-        const runCard = run.dungeon.cards.find((entry) => entry.cardId === cardId)
-        if (runCard) {
-          const chance = Math.round(trapChance(node, runCard) * 100)
-          const damage = trapDamage(node, runCard)
-          const chanceText = this.add
-            .text(x + CARD_W / 2, y + CARD_H + 12, `${chance}% получить ${damage} урона`, {
-              fontFamily: L.family.sans,
-              fontSize: L.font.small,
-              color: colorToCss(L.color.warning),
-            })
-            .setOrigin(0.5, 0)
-          this.shadow(chanceText)
-          layer.add(chanceText)
-        }
+      const runCard = run.dungeon.cards.find((entry) => entry.cardId === cardId)
+      if (runCard) {
+        const chance = Math.round(trapChance(node, runCard) * 100)
+        const damage = trapDamage(node, runCard)
+        const chanceText = this.add
+          .text(x + CARD_W / 2, y + CARD_H + 12, `${chance}% получить ${damage} урона`, {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.warning),
+          })
+          .setOrigin(0.5, 0)
+        this.shadow(chanceText)
+        layer.add(chanceText)
       }
     })
 
@@ -938,6 +947,553 @@ export class MapScene extends Phaser.Scene {
         this.busy = false
       },
     })
+  }
+
+  /**
+   * DUN-06 duel selection screen. The dungeon cover fills the whole canvas so
+   * the map UI is hidden without a dimming scrim; the player grid sits on the
+   * left and the enemy inspector/reference panel is pinned to the right edge.
+   */
+  private showDuelCardPicker(node: GraphNode, cardIds: string[]): void {
+    const run = this.run
+    const enemy = node.enemy
+    if (!run || !enemy) return
+
+    const layer = this.overlayLayer(true)
+    layer.add(
+      addSceneBackgroundCover(
+        this,
+        this.backgroundName,
+        VIEW.W / 2,
+        VIEW.H / 2,
+        VIEW.W,
+        VIEW.H,
+      ),
+    )
+
+    const enemyName = this.cardName(enemy.cardId)
+    this.buildDuelPickerHeader(layer, node, enemyName)
+    const updatePreview = this.buildDuelEnemyPanel(layer, run, enemy, enemyName)
+    this.buildDuelCardGrid(layer, node, run, cardIds, updatePreview)
+    updatePreview(cardIds[0] ?? null)
+  }
+
+  private buildDuelPickerHeader(
+    layer: Phaser.GameObjects.Container,
+    node: GraphNode,
+    enemyName: string,
+  ): void {
+    const title = this.add.text(L.margin, 28, `Враг — ${enemyName}`, {
+      fontFamily: L.family.serif,
+      fontSize: L.font.title,
+      color: colorToCss(L.color.gold),
+    })
+    this.shadow(title)
+
+    const bossMark = node.type === 'boss' ? 'Босс · ' : ''
+    const subtitle = this.add.text(
+      L.margin,
+      76,
+      `Колонка c${node.column} · ${bossMark}Выберите карту для дуэли`,
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      },
+    )
+    this.shadow(subtitle)
+
+    const divider = this.add
+      .rectangle(
+        L.margin,
+        112,
+        PICKER_RIGHT_EDGE - L.margin,
+        1,
+        L.color.line,
+        0.9,
+      )
+      .setOrigin(0, 0.5)
+
+    layer.add([title, subtitle, divider])
+  }
+
+  /**
+   * Right-edge enemy inspector. Returns the live preview updater so hovering a
+   * player card changes initiative/matrix text without a click. The enemy is
+   * the seeded `node.enemy` snapshot, the same object `prepareGraphDuel` reads.
+   */
+  private buildDuelEnemyPanel(
+    layer: Phaser.GameObjects.Container,
+    run: GraphRun,
+    enemy: NonNullable<GraphNode['enemy']>,
+    enemyName: string,
+  ): (cardId: string | null) => void {
+    const panelMid = PANEL_X + L.panelW / 2
+    const innerX = PANEL_X + L.margin
+    const innerW = L.panelW - L.margin * 2
+    const traitActive = enemyTraitsFor(run.dungeon, enemy).length > 0
+
+    layer.add(
+      this.add
+        .rectangle(
+          panelMid,
+          VIEW.H / 2,
+          L.panelW,
+          VIEW.H,
+          L.color.surface,
+          L.background.panelAlpha,
+        )
+        .setStrokeStyle(L.panel.strokeWidth, L.color.line),
+    )
+
+    const cardX = PANEL_X + (L.panelW - CARD_W) / 2
+    const cardY = 28
+    const enemyCard = new CardView(
+      this,
+      cardX,
+      cardY,
+      this.enemyCardVm(enemy, enemyName, traitActive),
+      CARD_SCALE,
+    )
+    layer.add(enemyCard)
+
+    const infoY = cardY + CARD_H + 18
+    const identity = this.add.text(
+      innerX,
+      infoY,
+      `${FACTION_LABELS[enemy.faction]} · ${CLASS_LABELS[enemy.cls]} · ур. ${enemy.level ?? 1}`,
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(
+          enemy.cls === 'boss' ? L.color.danger : L.color.ink,
+        ),
+      },
+    )
+    const damage = enemy.dmg
+      ? `${enemy.dmg[0]}–${enemy.dmg[1]}`
+      : String(enemy.atk)
+    const stats = this.add.text(
+      innerX,
+      infoY + 24,
+      `Урон ${damage} · HP ${enemy.hp} · Скорость ${combatSpeed(enemy)}`,
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(L.color.dim),
+      },
+    )
+    layer.add([identity, stats])
+
+    const hints = matrixHints(enemy.cls)
+    const neutral = hints.strong.length === 0 && hints.weak.length === 0
+    const matrixY = infoY + 56
+    if (neutral) {
+      layer.add(
+        this.add.text(innerX, matrixY, 'Матрица: нейтрален', {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.mute),
+        }),
+      )
+    } else {
+      const strong = hints.strong.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+      const weak = hints.weak.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+      layer.add(
+        this.add.text(innerX, matrixY, `атакует сильнее: ${strong}`, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.matrixStrong),
+        }),
+      )
+      layer.add(
+        this.add.text(
+          innerX,
+          matrixY + 20,
+          `получает больше урона от: ${weak}`,
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(L.color.matrixWeak),
+          },
+        ),
+      )
+    }
+
+    const badgeY = matrixY + (neutral ? 34 : 56)
+    const badgeH = 56
+    const activeColor = traitActive ? L.color.success : L.color.mute
+    const badge = this.add.graphics()
+    badge.fillStyle(activeColor, 0.14)
+    badge.fillRoundedRect(innerX, badgeY, innerW, badgeH, 10)
+    badge.lineStyle(2, activeColor, traitActive ? 0.9 : 0.45)
+    badge.strokeRoundedRect(innerX, badgeY, innerW, badgeH, 10)
+    layer.add(badge)
+    layer.add(
+      this.add.text(
+        innerX + 12,
+        badgeY + 8,
+        traitActive ? 'Трейт врага · активен' : 'Трейт врага · неактивен',
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(activeColor),
+        },
+      ),
+    )
+    layer.add(
+      this.add.text(
+        innerX + 12,
+        badgeY + 28,
+        `${FACTION_LABELS[enemy.faction]} · ${TRAIT_TITLES[enemy.faction]} (${TRAIT_TYPES[enemy.faction]})`,
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(traitActive ? L.color.ink : L.color.dim),
+        },
+      ),
+    )
+
+    const previewY = badgeY + badgeH + 24
+    layer.add(
+      this.add.text(innerX, previewY, 'Превью боя', {
+        fontFamily: L.family.serif,
+        fontSize: L.font.h2,
+        color: colorToCss(L.color.ink),
+      }),
+    )
+    const selected = this.add.text(innerX, previewY + 32, '', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.tiny,
+      color: colorToCss(L.color.dim),
+      wordWrap: { width: innerW, useAdvancedWrap: true },
+    })
+    const initiative = this.add.text(innerX, previewY + 58, '', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.gold),
+      wordWrap: { width: innerW, useAdvancedWrap: true },
+    })
+    const matchup = this.add.text(innerX, previewY + 88, '', {
+      fontFamily: L.family.sans,
+      fontSize: L.font.small,
+      color: colorToCss(L.color.ink),
+      wordWrap: { width: innerW, useAdvancedWrap: true },
+    })
+    const hint = this.add.text(
+      innerX,
+      previewY + 118,
+      'Наведите на карту — превью обновится без клика',
+      {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(L.color.mute),
+        wordWrap: { width: innerW, useAdvancedWrap: true },
+      },
+    )
+    layer.add([selected, initiative, matchup, hint])
+
+    return (cardId) => {
+      const player = cardId
+        ? run.dungeon.cards.find((entry) => entry.cardId === cardId)
+        : undefined
+      if (!player || !cardId) {
+        selected.setText('Карта для дуэли не выбрана')
+        initiative.setText('')
+        matchup.setText('')
+        return
+      }
+
+      const playerName = this.cardName(cardId)
+      selected.setText(`Карта: ${playerName} · ур. ${player.level ?? 1}`)
+
+      const playerSpeed = combatSpeed(player)
+      const enemySpeed = combatSpeed(enemy)
+      const tied = playerSpeed === enemySpeed
+      // Equal speed is the same seeded coin flip as createCombat, so the
+      // preview and the actual duel agree on who strikes first.
+      const first: Side = tied
+        ? mulberry32(run.dungeon.seed)() >= COIN_FLIP_THRESHOLD
+          ? 'player'
+          : 'enemy'
+        : playerSpeed > enemySpeed
+          ? 'player'
+          : 'enemy'
+      const firstName = first === 'player' ? playerName : enemyName
+      initiative.setText(
+        `Первый удар: ${firstName} (скорость ${playerSpeed} vs ${enemySpeed})`,
+      )
+
+      const playerMult = balance.matrix[player.cls][enemy.cls]
+      const enemyMult = balance.matrix[enemy.cls][player.cls]
+      matchup.setText(
+        `Ваш урон ×${formatMultiplier(playerMult)} · вражеский ×${formatMultiplier(enemyMult)}`,
+      )
+    }
+  }
+
+  private buildDuelCardGrid(
+    layer: Phaser.GameObjects.Container,
+    node: GraphNode,
+    run: GraphRun,
+    cardIds: string[],
+    updatePreview: (cardId: string | null) => void,
+  ): void {
+    const eligible = new Set(cardIds)
+    const rowStep = CARD_H + PICKER_GAP_Y
+    const gridWidth =
+      PICKER_COLUMNS * CARD_W + (PICKER_COLUMNS - 1) * PICKER_GAP_X
+    const gridLeft = Math.max((PICKER_RIGHT_EDGE - gridWidth) / 2, L.margin)
+    const viewportHeight = PICKER_VIEW_BOTTOM - PICKER_VIEW_TOP
+    const rows = Math.ceil(run.dungeon.cards.length / PICKER_COLUMNS)
+    const contentHeight =
+      PICKER_GRID_TOP -
+      PICKER_VIEW_TOP +
+      Math.max(rows - 1, 0) * rowStep +
+      CARD_H +
+      PICKER_GAP_Y
+    const maxScroll = Math.max(contentHeight - viewportHeight, 0)
+
+    const cardLayer = this.add.container(0, 0)
+    layer.add(cardLayer)
+    // WebGL only renders filter masks in Phaser 4; this is the same scroll
+    // clipping pattern used by the collection grid.
+    Phaser.Actions.AddMaskShape(cardLayer, {
+      shape: 'rectangle',
+      region: new Phaser.Geom.Rectangle(
+        0,
+        PICKER_VIEW_TOP,
+        PICKER_RIGHT_EDGE,
+        viewportHeight,
+      ),
+    })
+
+    let scroll = 0
+    let dragging = false
+    let dragMoved = false
+    let dragStartY = 0
+    let dragStartScroll = 0
+    const scrollBar = this.add.graphics()
+    layer.add(scrollBar)
+
+    const inViewport = (pointer: Phaser.Input.Pointer): boolean =>
+      pointer.x <= PICKER_RIGHT_EDGE &&
+      pointer.y >= PICKER_VIEW_TOP &&
+      pointer.y <= PICKER_VIEW_BOTTOM
+
+    const drawScrollBar = (): void => {
+      scrollBar.clear()
+      if (maxScroll <= 0) return
+      const trackX = PICKER_RIGHT_EDGE - 12
+      const trackY = PICKER_VIEW_TOP + 12
+      const trackH = viewportHeight - 24
+      const thumbH = Math.min(
+        Math.max(trackH * (viewportHeight / contentHeight), 48),
+        trackH,
+      )
+      const thumbY = trackY + (trackH - thumbH) * (scroll / maxScroll)
+      scrollBar.fillStyle(L.scroll.track, 1)
+      scrollBar.fillRoundedRect(
+        trackX,
+        trackY,
+        L.scroll.width,
+        trackH,
+        L.scroll.width / 2,
+      )
+      scrollBar.fillStyle(L.scroll.thumb, 0.95)
+      scrollBar.fillRoundedRect(
+        trackX,
+        thumbY,
+        L.scroll.width,
+        thumbH,
+        L.scroll.width / 2,
+      )
+    }
+
+    const setScroll = (value: number): void => {
+      scroll = clampScroll(value, maxScroll)
+      cardLayer.y = -scroll
+      drawScrollBar()
+    }
+
+    run.dungeon.cards.forEach((card, index) => {
+      const column = index % PICKER_COLUMNS
+      const row = Math.floor(index / PICKER_COLUMNS)
+      const x = gridLeft + column * (CARD_W + PICKER_GAP_X)
+      const y = PICKER_GRID_TOP + row * rowStep
+      const view = new CardView(
+        this,
+        x,
+        y,
+        this.runCardVm(run, card.cardId),
+        CARD_SCALE,
+      )
+      cardLayer.add(view)
+
+      const alive = cardIsAlive(run.dungeon, card.cardId)
+      const isEligible = eligible.has(card.cardId)
+      const status = !alive
+        ? { label: 'Мёртв', color: L.color.danger }
+        : isEligible
+          ? { label: 'Готов', color: L.color.success }
+          : node.type === 'boss'
+            ? { label: 'Не босс', color: L.color.mute }
+            : card.isBoss
+              ? { label: 'Босс', color: L.color.gold }
+              : { label: 'Отдых', color: L.color.mute }
+
+      if (isEligible) {
+        const ring = this.add.graphics()
+        ring.lineStyle(3, L.color.gold, 0.9)
+        ring.strokeRoundedRect(x - 5, y - 5, CARD_W + 10, CARD_H + 10, 18)
+        cardLayer.add(ring)
+
+        view
+          .setInteractive({ useHandCursor: true })
+          .on('pointerover', (pointer: Phaser.Input.Pointer) => {
+            if (inViewport(pointer)) updatePreview(card.cardId)
+          })
+          .on('pointerup', (pointer: Phaser.Input.Pointer) => {
+            if (dragMoved || !inViewport(pointer)) return
+            audio.play('deploy')
+            this.clearOverlay()
+            this.startDuel(node, card.cardId)
+          })
+      } else {
+        cardLayer.add(
+          this.add.rectangle(
+            x + CARD_W / 2,
+            y + CARD_H / 2,
+            CARD_W,
+            CARD_H,
+            0x05030a,
+            0.42,
+          ),
+        )
+      }
+
+      this.addPickerBadge(
+        cardLayer,
+        x + CARD_W / 2,
+        y + CARD_H + 6,
+        status.label,
+        status.color,
+      )
+    })
+
+    drawScrollBar()
+
+    if (maxScroll > 0) {
+      const hint = this.add.text(
+        L.margin,
+        VIEW.H - 58,
+        'Прокрутка: колесо мыши или перетаскивание',
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.dim),
+        },
+      )
+      this.shadow(hint)
+      layer.add(hint)
+    }
+
+    addOutlineButton(this, {
+      x: PICKER_RIGHT_EDGE / 2,
+      y: VIEW.H - 52,
+      width: 220,
+      height: 52,
+      label: 'Назад',
+      parent: layer,
+      onClick: () => {
+        this.clearOverlay()
+        this.busy = false
+      },
+    })
+
+    const onWheel = (
+      pointer: Phaser.Input.Pointer,
+      _objects: unknown,
+      _deltaX: number,
+      deltaY: number,
+    ) => {
+      if (inViewport(pointer)) setScroll(scroll + deltaY)
+    }
+    const onPointerDown = (pointer: Phaser.Input.Pointer) => {
+      if (!inViewport(pointer)) return
+      dragging = true
+      dragMoved = false
+      dragStartY = pointer.y
+      dragStartScroll = scroll
+    }
+    const onPointerMove = (pointer: Phaser.Input.Pointer) => {
+      if (!dragging || !pointer.isDown) return
+      if (Math.abs(pointer.y - dragStartY) > 6) dragMoved = true
+      if (dragMoved) {
+        setScroll(dragScroll(dragStartScroll, dragStartY, pointer.y, maxScroll))
+      }
+    }
+    const onPointerUp = () => {
+      dragging = false
+    }
+
+    this.input.on('wheel', onWheel)
+    this.input.on('pointerdown', onPointerDown)
+    this.input.on('pointermove', onPointerMove)
+    this.input.on('pointerup', onPointerUp)
+    this.overlayCleanup = () => {
+      this.input.off('wheel', onWheel)
+      this.input.off('pointerdown', onPointerDown)
+      this.input.off('pointermove', onPointerMove)
+      this.input.off('pointerup', onPointerUp)
+    }
+  }
+
+  private addPickerBadge(
+    parent: Phaser.GameObjects.Container,
+    cx: number,
+    top: number,
+    label: string,
+    color: number,
+  ): void {
+    const text = this.add
+      .text(0, 0, label, {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(color),
+        shadow: TEXT_SHADOW,
+      })
+      .setOrigin(0.5)
+    const width = Math.max(text.width + 24, 64)
+    const bg = this.add
+      .rectangle(0, 0, width, PICKER_BADGE_H, color, 0.16)
+      .setStrokeStyle(1.5, color, 0.8)
+    parent.add(
+      this.add.container(cx, top + PICKER_BADGE_H / 2, [bg, text]),
+    )
+  }
+
+  private enemyCardVm(
+    enemy: NonNullable<GraphNode['enemy']>,
+    name: string,
+    traitActive: boolean,
+  ): CardVM {
+    return {
+      id: enemy.cardId,
+      name,
+      faction: enemy.faction,
+      cls: enemy.cls,
+      level: enemy.level ?? 1,
+      atk: enemy.atk,
+      hp: enemy.hp,
+      maxHp: enemy.maxHp,
+      dmg: enemy.dmg,
+      speed: enemy.speed,
+      xp: 0,
+      xpMax: 1,
+      artifact: null,
+      traitActive,
+    }
   }
 
   /** Chest nodes resolve immediately: no extra "open" confirmation screen. */
@@ -1801,4 +2357,9 @@ export class MapScene extends Phaser.Scene {
     const base = this.cards.find((card) => card.id === baseCardId(cardId))
     return base?.name ?? cardId
   }
+}
+
+/** Two decimals keep matrix multipliers readable (×1.00, ×0.80, ×1.20). */
+function formatMultiplier(value: number): string {
+  return value.toFixed(2)
 }

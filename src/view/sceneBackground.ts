@@ -157,25 +157,25 @@ export function addSceneBackground(
   syncPageBackdrop(name, hasTexture)
 }
 
+const EVENT_SCRIM_ALPHA = 0.42
+
 /**
- * Draw the event art as the background of an event panel, clipped to the
- * panel rectangle. Unlike the old full-screen modal background this keeps the
- * dungeon scene visible outside the frame. The image is cropped with the same
- * cover math as BG-01, while `setCrop` clips it to the panel bounds in both
- * renderers. A soft scrim keeps labels readable; the object is recreated on
- * every call so repeated overlays never reuse a stale background.
+ * Draws a background texture with the BG-01 cover math (scale to fill, then
+ * crop the overflow) inside an arbitrary rectangle. Without a texture it draws
+ * the dungeon gradient bands instead, so a missing optional asset never leaves
+ * a black hole. The caller decides whether to add a readability scrim.
  */
-export function addEventPanelBackground(
+function addCover(
   scene: Phaser.Scene,
-  name: EventBackgroundName,
+  key: string,
   x: number,
   y: number,
   width: number,
   height: number,
-  fallback: SceneBackgroundName = 'dungeon1',
+  fallback: SceneBackgroundName,
+  scrimAlpha: number,
 ): Phaser.GameObjects.Container {
   const layer = scene.add.container(0, 0)
-  const key = keyFor(name)
   const source = scene.textures.exists(key)
     ? (scene.textures.get(key).getSourceImage() as
         | HTMLImageElement
@@ -183,9 +183,9 @@ export function addEventPanelBackground(
     : null
 
   if (source !== null && source.width > 0 && source.height > 0) {
-    // Cover inside the panel: scale to fill, then crop the overflow. Keeping
-    // the crop centered lets the image stay centered on the panel with origin
-    // 0.5 while `setCrop` discards everything outside the frame.
+    // Cover inside the frame: scale to fill, then crop the overflow. Keeping
+    // the crop centered lets the image stay centered on the frame with origin
+    // 0.5 while `setCrop` discards everything outside the bounds.
     const scale = Math.max(width / source.width, height / source.height)
     const cropWidth = width / scale
     const cropHeight = height / scale
@@ -226,8 +226,53 @@ export function addEventPanelBackground(
     layer.add(graphics)
   }
 
-  layer.add(
-    scene.add.rectangle(x, y, width, height, 0x05030a, 0.42),
-  )
+  if (scrimAlpha > 0) {
+    layer.add(scene.add.rectangle(x, y, width, height, 0x05030a, scrimAlpha))
+  }
   return layer
+}
+
+/**
+ * Draw the event art as the background of an event panel, clipped to the
+ * panel rectangle. Unlike the old full-screen modal background this keeps the
+ * dungeon scene visible outside the frame. The image is cropped with the same
+ * cover math as BG-01, while `setCrop` clips it to the panel bounds in both
+ * renderers. A soft scrim keeps labels readable; the object is recreated on
+ * every call so repeated overlays never reuse a stale background.
+ */
+export function addEventPanelBackground(
+  scene: Phaser.Scene,
+  name: EventBackgroundName,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fallback: SceneBackgroundName = 'dungeon1',
+): Phaser.GameObjects.Container {
+  return addCover(
+    scene,
+    keyFor(name),
+    x,
+    y,
+    width,
+    height,
+    fallback,
+    EVENT_SCRIM_ALPHA,
+  )
+}
+
+/**
+ * Full-canvas dungeon cover used by the DUN-06 duel picker. It hides the map
+ * UI behind the overlay without dimming the art, so the selection screen keeps
+ * the same BG-01 background as the rest of the run. No scrim is added.
+ */
+export function addSceneBackgroundCover(
+  scene: Phaser.Scene,
+  name: SceneBackgroundName,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Phaser.GameObjects.Container {
+  return addCover(scene, keyFor(name), x, y, width, height, name, 0)
 }
