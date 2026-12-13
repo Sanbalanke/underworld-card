@@ -1,5 +1,4 @@
 import Phaser from 'phaser'
-import { VIEW } from './layout.ts'
 
 export type SceneBackgroundName =
   | 'menu'
@@ -159,48 +158,76 @@ export function addSceneBackground(
 }
 
 /**
- * Draw an event overlay background inside the canvas. This is intentionally
- * separate from the DOM scene backdrop: modals need a local cover image so it
- * is destroyed with the overlay and can fall back to the dungeon gradient
- * without touching the page layer. The image is recreated on every call.
+ * Draw the event art as the background of an event panel, clipped to the
+ * panel rectangle. Unlike the old full-screen modal background this keeps the
+ * dungeon scene visible outside the frame. The image is cropped with the same
+ * cover math as BG-01, while `setCrop` clips it to the panel bounds in both
+ * renderers. A soft scrim keeps labels readable; the object is recreated on
+ * every call so repeated overlays never reuse a stale background.
  */
-export function addEventBackground(
+export function addEventPanelBackground(
   scene: Phaser.Scene,
   name: EventBackgroundName,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
   fallback: SceneBackgroundName = 'dungeon1',
-): Phaser.GameObjects.GameObject {
+): Phaser.GameObjects.Container {
+  const layer = scene.add.container(0, 0)
   const key = keyFor(name)
-  if (scene.textures.exists(key)) {
-    const source = scene.textures.get(key).getSourceImage() as
-      | HTMLImageElement
-      | HTMLCanvasElement
-    if (source.width > 0 && source.height > 0) {
-      const scale = Math.max(VIEW.W / source.width, VIEW.H / source.height)
-      return scene.add
-        .image(VIEW.W / 2, VIEW.H / 2, key)
+  const source = scene.textures.exists(key)
+    ? (scene.textures.get(key).getSourceImage() as
+        | HTMLImageElement
+        | HTMLCanvasElement)
+    : null
+
+  if (source !== null && source.width > 0 && source.height > 0) {
+    // Cover inside the panel: scale to fill, then crop the overflow. Keeping
+    // the crop centered lets the image stay centered on the panel with origin
+    // 0.5 while `setCrop` discards everything outside the frame.
+    const scale = Math.max(width / source.width, height / source.height)
+    const cropWidth = width / scale
+    const cropHeight = height / scale
+    layer.add(
+      scene.add
+        .image(x, y, key)
         .setOrigin(0.5)
         .setScale(scale)
-    }
-  }
-
-  // Gradient fallback: draw horizontal bands so it works in both renderers.
-  const palette = dungeonPalette(fallback)
-  const top = Phaser.Display.Color.IntegerToColor(palette.top)
-  const bottom = Phaser.Display.Color.IntegerToColor(palette.bottom)
-  const graphics = scene.add.graphics()
-  const bands = 32
-  const bandHeight = VIEW.H / bands
-
-  for (let index = 0; index < bands; index += 1) {
-    const mix = index / (bands - 1)
-    const color = Phaser.Display.Color.GetColor(
-      Math.round(top.red + (bottom.red - top.red) * mix),
-      Math.round(top.green + (bottom.green - top.green) * mix),
-      Math.round(top.blue + (bottom.blue - top.blue) * mix),
+        .setCrop(
+          (source.width - cropWidth) / 2,
+          (source.height - cropHeight) / 2,
+          cropWidth,
+          cropHeight,
+        ),
     )
-    graphics.fillStyle(color, 1)
-    graphics.fillRect(0, index * bandHeight, VIEW.W, bandHeight + 1)
+  } else {
+    // Gradient fallback: draw bands inside the frame only.
+    const palette = dungeonPalette(fallback)
+    const top = Phaser.Display.Color.IntegerToColor(palette.top)
+    const bottom = Phaser.Display.Color.IntegerToColor(palette.bottom)
+    const graphics = scene.add.graphics()
+    const bands = 32
+    const bandHeight = height / bands
+    const left = x - width / 2
+    const topY = y - height / 2
+
+    for (let index = 0; index < bands; index += 1) {
+      const mix = index / (bands - 1)
+      const color = Phaser.Display.Color.GetColor(
+        Math.round(top.red + (bottom.red - top.red) * mix),
+        Math.round(top.green + (bottom.green - top.green) * mix),
+        Math.round(top.blue + (bottom.blue - top.blue) * mix),
+      )
+      graphics.fillStyle(color, 1)
+      graphics.fillRect(left, topY + index * bandHeight, width, bandHeight + 1)
+    }
+
+    layer.add(graphics)
   }
 
-  return graphics
+  layer.add(
+    scene.add.rectangle(x, y, width, height, 0x05030a, 0.42),
+  )
+  return layer
 }

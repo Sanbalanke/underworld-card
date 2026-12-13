@@ -65,7 +65,7 @@ import {
 import { summarizeCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
-  addEventBackground,
+  addEventPanelBackground,
   addSceneBackground,
   dungeonBackgroundName,
   preloadSceneBackground,
@@ -691,7 +691,7 @@ export class MapScene extends Phaser.Scene {
 
     if (node.type === 'chest') {
       this.busy = true
-      this.showChest(node)
+      this.openChestNode(node)
       return
     }
 
@@ -729,44 +729,82 @@ export class MapScene extends Phaser.Scene {
     }
   }
 
-  private overlayLayer(background?: EventBackgroundName): Phaser.GameObjects.Container {
+  private overlayLayer(transparent = false): Phaser.GameObjects.Container {
     this.clearOverlay()
     const layer = this.add.container(0, 0).setDepth(100)
     this.overlay = layer
 
-    if (background) {
-      // Event modals cover the screen with their own art instead of a dark
-      // scrim; a transparent hit area still blocks the map underneath.
-      layer.add(addEventBackground(this, background, this.backgroundName))
-      layer.add(
-        this.add
-          .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0)
-          .setInteractive(),
-      )
-    } else {
-      layer.add(
-        this.add
-          .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
-          .setInteractive(),
-      )
-    }
+    // Event overlays leave the dungeon scene visible outside their frame; the
+    // transparent hit area still blocks clicks on the map underneath.
+    layer.add(
+      this.add
+        .rectangle(
+          VIEW.W / 2,
+          VIEW.H / 2,
+          VIEW.W,
+          VIEW.H,
+          0x000000,
+          transparent ? 0 : 0.82,
+        )
+        .setInteractive(),
+    )
 
     revealLayer(this, layer)
     return layer
   }
 
-  /** Event content sits on a ~92% plaque so the art stays visible. */
+  /**
+   * Event frame: optional art is drawn inside the panel bounds (cover + crop)
+   * while everything outside stays on the dungeon backdrop. Content gets its
+   * own ~92% plaque + text shadow for readability.
+   */
   private eventPlaque(
     layer: Phaser.GameObjects.Container,
     width: number,
     height: number,
     stroke: number,
+    background?: EventBackgroundName,
+  ): void {
+    if (background) {
+      layer.add(
+        addEventPanelBackground(
+          this,
+          background,
+          VIEW.W / 2,
+          VIEW.H / 2,
+          width,
+          height,
+          this.backgroundName,
+        ),
+      )
+    }
+
+    layer.add(
+      this.add
+        .rectangle(
+          VIEW.W / 2,
+          VIEW.H / 2,
+          width,
+          height,
+          background ? 0x000000 : L.color.surface2,
+          background ? 0 : L.background.panelAlpha,
+        )
+        .setStrokeStyle(L.panel.strongStrokeWidth, stroke),
+    )
+  }
+
+  /** Local ~92% plaque behind a block of event text. */
+  private contentPlaque(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
   ): void {
     layer.add(
       this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, width, height, L.color.surface2)
-        .setStrokeStyle(L.panel.strongStrokeWidth, stroke)
-        .setAlpha(L.background.panelAlpha),
+        .rectangle(x, y, width, height, L.color.surface2, L.background.panelAlpha)
+        .setStrokeStyle(L.panel.strokeWidth, L.color.line),
     )
   }
 
@@ -785,9 +823,10 @@ export class MapScene extends Phaser.Scene {
     if (!run) return
 
     const isTrap = node.type === 'trap'
-    const layer = this.overlayLayer(isTrap ? 'event-trap' : undefined)
+    const layer = this.overlayLayer(isTrap)
     if (isTrap) {
-      this.eventPlaque(layer, 1520, 880, L.color.warning)
+      this.eventPlaque(layer, 1520, 880, L.color.warning, 'event-trap')
+      this.contentPlaque(layer, VIEW.W / 2, 136, 980, 72)
     } else {
       layer.add(
         this.add
@@ -875,7 +914,7 @@ export class MapScene extends Phaser.Scene {
           const chance = Math.round(trapChance(node, runCard) * 100)
           const damage = trapDamage(node, runCard)
           const chanceText = this.add
-            .text(x + CARD_W / 2, y + CARD_H + 12, `шанс ${chance}% · урон ${damage}`, {
+            .text(x + CARD_W / 2, y + CARD_H + 12, `${chance}% получить ${damage} урона`, {
               fontFamily: L.family.sans,
               fontSize: L.font.small,
               color: colorToCss(L.color.warning),
@@ -901,61 +940,26 @@ export class MapScene extends Phaser.Scene {
     })
   }
 
-  private showChest(node: GraphNode): void {
+  /** Chest nodes resolve immediately: no extra "open" confirmation screen. */
+  private openChestNode(node: GraphNode): void {
     const run = this.run
     if (!run) return
 
-    const layer = this.overlayLayer('event-chest')
-    this.eventPlaque(layer, 760, 420, L.color.gold)
-
-    const title = this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук · c${node.column}`, {
-        fontFamily: L.family.serif,
-        fontSize: L.font.title,
-        color: colorToCss(L.color.gold),
-      })
-      .setOrigin(0.5)
-    const rewardText = this.add
-      .text(
-        VIEW.W / 2,
-        VIEW.H / 2 - 58,
-        `+${balance.economy.chestGold} золота · +${balance.economy.chestStone} камень`,
-        {
-          fontFamily: L.family.sans,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
-        },
-      )
-      .setOrigin(0.5)
-    this.shadow(title)
-    this.shadow(rewardText)
-    layer.add([title, rewardText])
-
-    addOutlineButton(this, {
-      x: VIEW.W / 2,
-      y: VIEW.H / 2 + 42,
-      width: 300,
-      height: 58,
-      label: 'Открыть сундук',
-      primary: true,
-      parent: layer,
-      onClick: () => {
-        const reward = openChest(run)
-        audio.play('chest')
-        this.journal.push(
-          `Сундук c${node.column}: +${reward.gold} золота, +${reward.stones} камень`,
-        )
-        this.showChestResult(node, reward)
-      },
-    })
+    const reward = openChest(run)
+    audio.play('chest')
+    this.journal.push(
+      `Сундук c${node.column}: +${reward.gold} золота, +${reward.stones} камень`,
+    )
+    this.showChestResult(node, reward)
   }
 
   private showChestResult(
     node: GraphNode,
     reward: { gold: number; stones: number },
   ): void {
-    const layer = this.overlayLayer('event-chest')
-    this.eventPlaque(layer, 760, 420, L.color.gold)
+    const layer = this.overlayLayer(true)
+    this.eventPlaque(layer, 760, 420, L.color.gold, 'event-chest')
+    this.contentPlaque(layer, VIEW.W / 2, VIEW.H / 2 - 70, 640, 190)
 
     const title = this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук открыт · c${node.column}`, {
@@ -1064,13 +1068,15 @@ export class MapScene extends Phaser.Scene {
 
   private showTrapResult(node: GraphNode, result: TrapResult): void {
     audio.play(result.hit ? 'trapHit' : 'trapDodge')
-    const layer = this.overlayLayer('event-trap')
+    const layer = this.overlayLayer(true)
     this.eventPlaque(
       layer,
       900,
       520,
       result.hit ? L.color.danger : L.color.success,
+      'event-trap',
     )
+    this.contentPlaque(layer, VIEW.W / 2, VIEW.H / 2 - 95, 780, 230)
 
     const title = this.add
       .text(
@@ -1088,7 +1094,7 @@ export class MapScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 110,
-        `Колонка c${node.column} · шанс ${Math.round(result.chance * 100)}% · урон ${result.damage}`,
+        `Колонка c${node.column} · ${Math.round(result.chance * 100)}% получить ${result.damage} урона`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
