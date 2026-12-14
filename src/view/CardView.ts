@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { combatSpeed } from '../engine/combat.ts'
 import type { CombatClass } from '../engine/types.ts'
+import { cardName as localizedCardName, t } from '../i18n.ts'
 import {
   CARD_NAME_PLATE,
   CARD_STAT_COLUMNS,
@@ -91,10 +92,11 @@ export class CardView extends Phaser.GameObjects.Container {
     const plate = cardNamePlateRect()
     g.fillStyle(L.color.bg, 0.8)
     g.fillRoundedRect(plate.x, plate.y, plate.width, plate.height, 6)
+    const displayName = localizedCardName(vm.id, vm.name)
     const name = this.txt(
       plate.x + CARD_NAME_PLATE.padding,
       plate.y + plate.height / 2,
-      vm.name,
+      displayName,
       L.font.cardName,
       L.color.ink,
       L.family.serif,
@@ -102,7 +104,7 @@ export class CardView extends Phaser.GameObjects.Container {
     )
     name.setOrigin(0, 0.5)
     name.setText(
-      ellipsize(vm.name, cardNameMaxWidth(), (value) => {
+      ellipsize(displayName, cardNameMaxWidth(), (value) => {
         name.setText(value)
         return name.width
       }),
@@ -163,7 +165,7 @@ export class CardView extends Phaser.GameObjects.Container {
       g.beginPath(); g.moveTo(W - 40, 120); g.lineTo(40, 260); g.strokePath()
       g.fillStyle(L.color.gold, 1); g.fillRoundedRect(W / 2 - 16, 176, 32, 26, 5)
       g.lineStyle(4, L.color.gold, 1); g.strokeCircle(W / 2, 172, 12)
-      this.txt(W / 2, 300, 'Цепи не сняты', L.font.small, L.color.dim)
+      this.txt(W / 2, 300, t('common.chains'), L.font.small, L.color.dim)
     }
     this.setSize(W, H)
   }

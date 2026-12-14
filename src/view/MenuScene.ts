@@ -1,17 +1,19 @@
 import Phaser from 'phaser'
 import { MetaStore } from '../engine/meta.ts'
+import { t } from '../i18n.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { MENU_TITLE } from './menuLayout.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import {
-  ONBOARDING_TIPS,
   completeOnboarding,
   needsOnboarding,
+  onboardingTips,
 } from './onboarding.ts'
 import { colorToCss } from './presentation.ts'
 import { addGoalTracker } from './goalTracker.ts'
 import { addAudioToggle } from './audioToggle.ts'
+import { addLocaleToggle } from './localeToggle.ts'
 import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
@@ -62,6 +64,7 @@ export class MenuScene extends Phaser.Scene {
     this.buildGoalTracker()
     this.buildWarning()
     addAudioToggle(this)
+    addLocaleToggle(this)
 
     if (this.store.state.campaignWon) {
       this.buildCampaignVictory()
@@ -89,7 +92,7 @@ export class MenuScene extends Phaser.Scene {
     if (!this.store.warning) return
 
     this.add
-      .text(VIEW.W / 2, WARNING_Y, this.store.warning, {
+      .text(VIEW.W / 2, WARNING_Y, t('meta.incompatibleSave'), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.warning),
@@ -176,7 +179,7 @@ export class MenuScene extends Phaser.Scene {
     )
     layer.add(
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 84, 'Сбросить прогресс?', {
+        .text(VIEW.W / 2, VIEW.H / 2 - 84, t('menu.resetTitle'), {
           fontFamily: L.family.serif,
           fontSize: L.font.title,
           color: colorToCss(L.color.gold),
@@ -189,7 +192,7 @@ export class MenuScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 28,
-          'Сейв, отряд, коллекция и золото начнутся заново.',
+          t('menu.resetBody'),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
@@ -204,7 +207,7 @@ export class MenuScene extends Phaser.Scene {
       y: VIEW.H / 2 + 82,
       width: 220,
       height: 56,
-      label: 'Отмена',
+      label: t('menu.cancel'),
       fontSize: L.font.h2,
       onClick: () => layer.destroy(true),
     })
@@ -213,7 +216,7 @@ export class MenuScene extends Phaser.Scene {
       y: VIEW.H / 2 + 82,
       width: 220,
       height: 56,
-      label: 'Сбросить',
+      label: t('menu.confirmReset'),
       primary: true,
       fontSize: L.font.h2,
       onClick: () => {
@@ -241,7 +244,7 @@ export class MenuScene extends Phaser.Scene {
 
     layer.add(
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 216, 'Первые шаги', {
+        .text(VIEW.W / 2, VIEW.H / 2 - 216, t('menu.onboardingTitle'), {
           fontFamily: L.family.serif,
           fontSize: L.font.title,
           color: colorToCss(L.color.gold),
@@ -252,7 +255,7 @@ export class MenuScene extends Phaser.Scene {
     const top = VIEW.H / 2 - 148
     const step = 104
 
-    ONBOARDING_TIPS.forEach((tip, index) => {
+    onboardingTips().forEach((tip, index) => {
       layer.add(
         this.add
           .text(VIEW.W / 2 - 470, top + index * step, `${index + 1}`, {
@@ -277,7 +280,7 @@ export class MenuScene extends Phaser.Scene {
       y: VIEW.H / 2 + 196,
       width: 320,
       height: 58,
-      label: 'Понятно',
+      label: t('menu.understood'),
       primary: true,
       fontSize: L.font.h2,
       onClick: () => {

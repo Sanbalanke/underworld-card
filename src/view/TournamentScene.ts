@@ -19,6 +19,7 @@ import {
 } from '../engine/tournamentMeta.ts'
 import { baseCardId } from '../engine/squad.ts'
 import type { Card, Faction } from '../engine/types.ts'
+import { cardName as localizedCardName, factionName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { CombatRunner } from './combatRunner.ts'
@@ -27,7 +28,6 @@ import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   FACTION_COLORS,
-  FACTION_LABELS,
   colorToCss,
   defaultSpeed,
   formatEvent,
@@ -172,7 +172,7 @@ export class TournamentScene extends Phaser.Scene {
     addSceneNav(this, SCENES.tournament, 38, navStartX)
 
     this.add
-      .text(VIEW.W - L.margin - 70, 28, `Золото: ${this.store.state.gold}`, {
+      .text(VIEW.W - L.margin - 70, 28, t('common.gold', { gold: this.store.state.gold }), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
@@ -185,20 +185,29 @@ export class TournamentScene extends Phaser.Scene {
     const bet = tournamentBet()
     const rounds = tournamentRounds()
 
-    this.buildHeader('Турнир', `${rounds} раунда · арендные бойцы · ставка ${bet} за раунд`)
+    this.buildHeader(
+      t('tournament.title'),
+      t('tournament.subtitle', { rounds, bet }),
+    )
 
-    this.add.text(CONTENT_LEFT, 150, 'Правила банка', {
+    this.add.text(CONTENT_LEFT, 150, t('tournament.bankRules'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.gold),
     })
 
     const rules = [
-      'Бойцы арендные, коллекция и отряд не используются.',
-      `Раунды: ${balance.tournament.roundSizes.join(' / ')} бойцов, уровень аренды ${balance.tournament.borrowedLevelsByRound.join(' / ')}.`,
-      `В начале каждого раунда ${bet} золота уходит в банк.`,
-      'Победа во всех трёх раундах выплачивает банк вам; поражение в любом раунде забирает внесённое.',
-      `Замены арендной линии: случайная ${balance.economy.swapRandomCost}, по фракции ${balance.economy.swapFactionCost} — по одному разу за раунд.`,
+      t('tournament.rented'),
+      t('tournament.roundsLine', {
+        rounds: balance.tournament.roundSizes.join(' / '),
+        levels: balance.tournament.borrowedLevelsByRound.join(' / '),
+      }),
+      t('tournament.bankBet', { bet }),
+      t('tournament.bankWin'),
+      t('tournament.swapsLine', {
+        random: balance.economy.swapRandomCost,
+        faction: balance.economy.swapFactionCost,
+      }),
     ]
 
     rules.forEach((line, index) => {
@@ -210,13 +219,13 @@ export class TournamentScene extends Phaser.Scene {
       })
     })
 
-    this.add.text(CONTENT_LEFT, 500, `В банке сейчас: 0`, {
+    this.add.text(CONTENT_LEFT, 500, t('tournament.bankNow', { pot: 0 }), {
       fontFamily: L.family.sans,
       fontSize: L.font.body,
       color: colorToCss(L.color.dim),
       wordWrap: { width: CONTENT_WIDTH, useAdvancedWrap: true },
     })
-    this.add.text(CONTENT_LEFT, 536, `Ставка: ${bet} · на счету: ${this.store.state.gold}`, {
+    this.add.text(CONTENT_LEFT, 536, t('tournament.betAndGold', { bet, gold: this.store.state.gold }), {
       fontFamily: L.family.sans,
       fontSize: L.font.h2,
       color: colorToCss(
@@ -233,10 +242,10 @@ export class TournamentScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
 
-    this.button(PANEL_CENTER_X, 790, 460, 70, 'Начать турнир', () => {
+    this.button(PANEL_CENTER_X, 790, 460, 70, t('tournament.start'), () => {
       const result = startTournament(this.store)
       if (!result.ok) {
-        message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
+        message.setText(t('tournament.needBet', { bet, gold: this.store.state.gold }))
         return
       }
       audio.play('deploy')
@@ -244,7 +253,7 @@ export class TournamentScene extends Phaser.Scene {
     }, true, canStartTournament(this.store.state))
 
     if (!canStartTournament(this.store.state)) {
-      message.setText(`Нужно ${bet} золота на ставку — сейчас ${this.store.state.gold}`)
+      message.setText(t('tournament.needBet', { bet, gold: this.store.state.gold }))
     }
   }
 
@@ -254,12 +263,12 @@ export class TournamentScene extends Phaser.Scene {
     const bet = tournamentBet()
 
     this.buildHeader(
-      `Турнир · раунд ${run.round}/${total}`,
-      `Банк: ${tournament.pot} · ставка ${bet} за раунд · арендные бойцы`,
+      t('tournament.roundHeader', { round: run.round, total }),
+      t('tournament.bankLine', { pot: tournament.pot, bet }),
     )
 
     this.add
-      .text(CONTENT_LEFT, PANEL_TOP + 18, 'Бойцы арендные, коллекция не используется.', {
+      .text(CONTENT_LEFT, PANEL_TOP + 18, t('tournament.rentedShort'), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.xp),
@@ -270,7 +279,9 @@ export class TournamentScene extends Phaser.Scene {
       .text(
         LEFT_HALF_CENTER,
         170,
-        `Ваша арендная линия · уровень ${balance.tournament.borrowedLevelsByRound[run.round - 1] ?? 1}`,
+        t('tournament.yourLine', {
+          level: balance.tournament.borrowedLevelsByRound[run.round - 1] ?? 1,
+        }),
         {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
@@ -282,7 +293,7 @@ export class TournamentScene extends Phaser.Scene {
       .setOrigin(0.5, 0)
 
     this.add
-      .text(RIGHT_HALF_CENTER, 170, 'Арендные враги раунда', {
+      .text(RIGHT_HALF_CENTER, 170, t('tournament.enemyLine'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.danger),
@@ -324,14 +335,14 @@ export class TournamentScene extends Phaser.Scene {
     this.buildSwaps(run)
 
     this.add
-      .text(PANEL_CENTER_X, 864, `Банк турнира: ${tournament.pot}`, {
+      .text(PANEL_CENTER_X, 864, t('tournament.potLine', { pot: tournament.pot }), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
       })
       .setOrigin(0.5)
 
-    this.button(PANEL_CENTER_X, 930, 460, 72, 'В бой', () => this.beginBattle(), true)
+    this.button(PANEL_CENTER_X, 930, 460, 72, t('tournament.toBattle'), () => this.beginBattle(), true)
   }
 
   private lineStart(centerX: number, count: number): number {
@@ -345,7 +356,7 @@ export class TournamentScene extends Phaser.Scene {
     const factionLimit = balance.tournament.swapsPerRound.faction
 
     this.add
-      .text(PANEL_CENTER_X, 556, 'Замены арендной линии', {
+      .text(PANEL_CENTER_X, 556, t('tournament.swaps'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -356,7 +367,10 @@ export class TournamentScene extends Phaser.Scene {
       .text(
         PANEL_CENTER_X,
         588,
-        `Замены тратят ваше золото (${balance.economy.swapRandomCost} / ${balance.economy.swapFactionCost}), но не трогают коллекцию и отряд.`,
+        t('tournament.swapsHint', {
+          random: balance.economy.swapRandomCost,
+          faction: balance.economy.swapFactionCost,
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
@@ -371,7 +385,7 @@ export class TournamentScene extends Phaser.Scene {
       'random',
       PANEL_CENTER_X - 180,
       660,
-      `Случайная · ${balance.economy.swapRandomCost}`,
+      t('tournament.swapRandom', { cost: balance.economy.swapRandomCost }),
       randomLimit - tournament.swaps.random,
       balance.economy.swapRandomCost,
     )
@@ -379,7 +393,7 @@ export class TournamentScene extends Phaser.Scene {
       'faction',
       PANEL_CENTER_X + 180,
       660,
-      `Фракция · ${balance.economy.swapFactionCost}`,
+      t('tournament.swapFaction', { cost: balance.economy.swapFactionCost }),
       factionLimit - tournament.swaps.faction,
       balance.economy.swapFactionCost,
     )
@@ -410,7 +424,7 @@ export class TournamentScene extends Phaser.Scene {
       }
 
       footer
-        .setText(`Фракция для замены: ${FACTION_LABELS[this.factionChoice]}`)
+        .setText(t('tournament.factionChoice', { faction: factionName(this.factionChoice) }))
         .setColor(colorToCss(FACTION_COLORS[this.factionChoice]))
     }
 
@@ -432,7 +446,7 @@ export class TournamentScene extends Phaser.Scene {
       })
 
       const label = this.add
-        .text(x, 748, FACTION_LABELS[faction], {
+        .text(x, 748, factionName(faction), {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
           color: colorToCss(L.color.dim),
@@ -463,10 +477,10 @@ export class TournamentScene extends Phaser.Scene {
 
     const note =
       left <= 0
-        ? 'Лимит за раунд исчерпан'
+        ? t('tournament.limitReached')
         : !affordable
-          ? `Не хватает золота (${cost})`
-          : `Осталось: ${left}`
+          ? t('tournament.notEnoughGold', { cost })
+          : t('tournament.left', { left })
 
     this.add
       .text(x, y + 42, note, {
@@ -534,7 +548,11 @@ export class TournamentScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           158,
-          `Эстафета · раунд ${run.round} · дуэль ${this.relayIndex + 1}/${prepared.replays.length}`,
+          t('tournament.relay', {
+            round: run.round,
+            index: this.relayIndex + 1,
+            total: prepared.replays.length,
+          }),
           {
             fontFamily: L.family.serif,
             fontSize: L.font.title,
@@ -622,7 +640,7 @@ export class TournamentScene extends Phaser.Scene {
         .setStrokeStyle(2, L.color.line),
     )
     layer.add(
-      this.add.text(VIEW.W / 2 - 580, 742, 'Журнал боя', {
+      this.add.text(VIEW.W / 2 - 580, 742, t('tournament.log'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -642,13 +660,13 @@ export class TournamentScene extends Phaser.Scene {
       y: 158,
       width: 220,
       height: 48,
-      label: `Скорость: ${this.speed}x`,
+      label: t('tournament.speed', { speed: this.speed }),
       onClick: () => {
         const duel = this.duel
         if (!duel) return
         duel.runner.setSpeed(otherSpeed(duel.runner.currentSpeed))
         this.speed = duel.runner.currentSpeed
-        speedButton.setLabel(`Скорость: ${this.speed}x`)
+        speedButton.setLabel(t('tournament.speed', { speed: this.speed }))
       },
     })
     layer.add(speedButton.container)
@@ -724,7 +742,7 @@ export class TournamentScene extends Phaser.Scene {
     this.relay = null
 
     // A finished tournament has its own screen with the pot result and the
-    // «В меню» / «Новый турнир» actions, so reload straight into it.
+    // localized results/actions, so reload straight into it.
     if (resolution.finished) {
       restartScene(this)
       return
@@ -738,12 +756,12 @@ export class TournamentScene extends Phaser.Scene {
     audio.play(win ? 'victory' : 'defeat')
     const mark = markOverlay(this)
     const title = resolution.wonAll
-      ? 'Турнир выигран'
+      ? t('tournament.won')
       : resolution.finished
         ? win
-          ? 'Турнир остановлен'
-          : 'Турнир проигран'
-        : 'Раунд выигран'
+          ? t('tournament.stopped')
+          : t('tournament.lost')
+        : t('tournament.roundWon')
 
     this.add
       .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
@@ -761,15 +779,15 @@ export class TournamentScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     const details = [
-      `Раунд ${resolution.round}/${tournamentRounds()} · банк: ${resolution.pot}`,
+      t('tournament.roundResult', { round: resolution.round, total: tournamentRounds(), pot: resolution.pot }),
       resolution.wonAll
-        ? `Выплата банка: +${resolution.payout}`
+        ? t('tournament.payout', { payout: resolution.payout })
         : resolution.stopped === 'not-enough-gold'
-          ? 'Не хватило золота на следующую ставку — банк потерян'
+          ? t('tournament.nextBetLost')
           : resolution.finished
-            ? `Банк потерян: ${resolution.pot}`
-            : 'Ставка следующего раунда ушла в банк',
-      `Золото: ${this.store.state.gold}`,
+            ? t('tournament.potLost', { pot: resolution.pot })
+            : t('tournament.nextBetInBank'),
+      t('tournament.gold', { gold: this.store.state.gold }),
     ]
 
     details.forEach((line, index) => {
@@ -782,7 +800,7 @@ export class TournamentScene extends Phaser.Scene {
         .setOrigin(0.5)
     })
 
-    this.button(VIEW.W / 2, VIEW.H / 2 + 170, 300, 64, 'Дальше', () => {
+    this.button(VIEW.W / 2, VIEW.H / 2 + 170, 300, 64, t('tournament.next'), () => {
       this.busy = false
       restartScene(this)
     }, true)
@@ -795,13 +813,16 @@ export class TournamentScene extends Phaser.Scene {
     const wins = tournament.results.filter((result) => result.winner === 'player').length
     const total = tournamentRounds()
     const title = tournament.wonAll
-      ? 'Турнир выигран'
+      ? t('tournament.won')
       : tournament.stopped === 'not-enough-gold'
-        ? 'Турнир остановлен'
-        : 'Турнир проигран'
+        ? t('tournament.stopped')
+        : t('tournament.lost')
 
     audio.play(tournament.wonAll ? 'victory' : 'defeat')
-    this.buildHeader('Турнир · итоги', `Пройдено раундов: ${wins}/${total}`)
+    this.buildHeader(
+      t('tournament.summaryTitle'),
+      t('tournament.summaryLine', { wins, total }),
+    )
 
     this.add
       .text(VIEW.W / 2, 220, title, {
@@ -812,10 +833,10 @@ export class TournamentScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     const subtitle = tournament.wonAll
-      ? 'Все три раунда пройдены — банк возвращён.'
+      ? t('tournament.allWon')
       : tournament.stopped === 'not-enough-gold'
-        ? 'Ставка следующего раунда не оплачена, банк потерян.'
-        : 'Поражение в раунде — внесённое в банк потеряно.'
+        ? t('tournament.betUnpaid')
+        : t('tournament.roundLost')
 
     this.add
       .text(VIEW.W / 2, 280, subtitle, {
@@ -826,10 +847,12 @@ export class TournamentScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     const lines = [
-      `Банк: ${tournament.pot}`,
-      tournament.wonAll ? `Выплата: +${tournament.payout ?? 0}` : `Потеряно: ${tournament.pot}`,
-      `Золото: ${this.store.state.gold}`,
-      `Вошедших в банк ставок: ${tournament.results.length}`,
+      t('tournament.bank', { pot: tournament.pot }),
+      tournament.wonAll
+        ? t('tournament.payoutLine', { payout: tournament.payout ?? 0 })
+        : t('tournament.lostLine', { pot: tournament.pot }),
+      t('tournament.gold', { gold: this.store.state.gold }),
+      t('tournament.betsInBank', { count: tournament.results.length }),
     ]
 
     lines.forEach((line, index) => {
@@ -850,7 +873,7 @@ export class TournamentScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
 
-    this.button(VIEW.W / 2 - 190, 820, 300, 66, 'В меню', () => {
+    this.button(VIEW.W / 2 - 190, 820, 300, 66, t('tournament.menu'), () => {
       this.store.decide((state) => {
         if (state.run?.kind === 'tournament' && state.run.tournament?.finished) {
           state.run = null
@@ -859,11 +882,11 @@ export class TournamentScene extends Phaser.Scene {
       startScene(this, SCENES.menu)
     }, false)
 
-    this.button(VIEW.W / 2 + 190, 820, 300, 66, 'Новый турнир', () => {
+    this.button(VIEW.W / 2 + 190, 820, 300, 66, t('tournament.newTournament'), () => {
       const result = startTournament(this.store)
       if (!result.ok) {
         message.setText(
-          `Нужно ${tournamentBet()} золота на ставку — сейчас ${this.store.state.gold}`,
+          t('tournament.needBet', { bet: tournamentBet(), gold: this.store.state.gold }),
         )
         return
       }
@@ -872,7 +895,7 @@ export class TournamentScene extends Phaser.Scene {
 
     if (!canStartTournament(this.store.state)) {
       message.setText(
-        `Нужно ${tournamentBet()} золота на ставку — сейчас ${this.store.state.gold}`,
+        t('tournament.needBet', { bet: tournamentBet(), gold: this.store.state.gold }),
       )
     }
   }
@@ -940,6 +963,7 @@ export class TournamentScene extends Phaser.Scene {
 
   private cardName(instanceId: string): string {
     const base = baseCardId(instanceId)
-    return this.cards.find((card) => card.id === base)?.name ?? base
+    const fallback = this.cards.find((card) => card.id === base)?.name ?? base
+    return localizedCardName(base, fallback)
   }
 }

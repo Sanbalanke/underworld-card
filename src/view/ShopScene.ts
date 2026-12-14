@@ -12,6 +12,7 @@ import {
 } from '../engine/economy.ts'
 import { MetaStore } from '../engine/meta.ts'
 import type { Card } from '../engine/types.ts'
+import { cardName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
@@ -70,7 +71,7 @@ export class ShopScene extends Phaser.Scene {
   }
 
   private buildHeader(): void {
-    this.add.text(L.margin, 28, 'Магазин', {
+    this.add.text(L.margin, 28, t('shop.title'), {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
@@ -80,7 +81,7 @@ export class ShopScene extends Phaser.Scene {
     this.add.text(
       L.margin,
       70,
-      `Три предложения · обновление за ${balance.economy.shopRerollStoneCost} камень · сток после забега`,
+      t('shop.subtitle', { cost: balance.economy.shopRerollStoneCost }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -91,9 +92,9 @@ export class ShopScene extends Phaser.Scene {
 
     addSceneNav(this, SCENES.shop)
 
-    const right = VIEW.W - L.margin - 70
+    const right = VIEW.W - L.margin - 110
     this.add
-      .text(right, 28, `Золото: ${this.store.state.gold}`, {
+      .text(right, 28, t('common.gold', { gold: this.store.state.gold }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.gold),
@@ -101,7 +102,7 @@ export class ShopScene extends Phaser.Scene {
       })
       .setOrigin(1, 0)
     this.add
-      .text(right, 58, `Камни: ${this.store.state.stones} ◆`, {
+      .text(right, 58, t('common.stones', { stones: this.store.state.stones }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.xp),
@@ -110,7 +111,7 @@ export class ShopScene extends Phaser.Scene {
       .setOrigin(1, 0)
 
     if (this.store.warning) {
-      this.add.text(L.margin, 98, this.store.warning, {
+      this.add.text(L.margin, 98, t('meta.incompatibleSave'), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
@@ -125,7 +126,7 @@ export class ShopScene extends Phaser.Scene {
 
     if (offers.length === 0) {
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2, 'Все карты собраны', {
+        .text(VIEW.W / 2, VIEW.H / 2, t('shop.allCollected'), {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
           color: colorToCss(L.color.dim),
@@ -169,16 +170,16 @@ export class ShopScene extends Phaser.Scene {
       y: buttonY,
       width: 440,
       height: 56,
-      label: `Обновить ассортимент · ${availability.cost} камень`,
+      label: t('shop.reroll', { cost: availability.cost }),
       enabled: availability.active,
       onClick: () => this.reroll(),
     })
   }
 
   private rerollReason(reason: ShopRerollBlockReason | null): string | null {
-    if (reason === 'no-unowned') return 'Все карты собраны'
-    if (reason === 'no-alternatives') return 'Нет других необретённых карт'
-    if (reason === 'not-enough-stones') return 'Не хватает камней'
+    if (reason === 'no-unowned') return t('shop.allCollected')
+    if (reason === 'no-alternatives') return t('shop.noAlternatives')
+    if (reason === 'not-enough-stones') return t('shop.notEnoughStones')
     return null
   }
 
@@ -186,7 +187,7 @@ export class ShopScene extends Phaser.Scene {
     new CardView(this, x, CARD_TOP, this.vmFor(offer.card), CARD_SCALE)
 
     this.add
-      .text(x + CARD_W / 2, CARD_TOP + CARD_H + 28, `${offer.price} золота`, {
+      .text(x + CARD_W / 2, CARD_TOP + CARD_H + 28, t('shop.price', { price: offer.price }), {
         fontFamily: L.family.sans,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
@@ -208,17 +209,17 @@ export class ShopScene extends Phaser.Scene {
   }
 
   private buttonState(offer: ShopEntry): OfferButtonState {
-    if (offer.sold) return { active: false, label: 'Куплено' }
-    if (offer.owned) return { active: false, label: 'Уже в коллекции' }
-    if (!offer.affordable) return { active: false, label: 'Не хватает золота' }
-    return { active: true, label: 'Купить' }
+    if (offer.sold) return { active: false, label: t('shop.bought') }
+    if (offer.owned) return { active: false, label: t('shop.alreadyOwned') }
+    if (!offer.affordable) return { active: false, label: t('shop.notEnoughGold') }
+    return { active: true, label: t('shop.buy') }
   }
 
   private vmFor(card: Card): CardVM {
     const stats = card.levels[0]
     return {
       id: card.id,
-      name: card.name,
+      name: cardName(card.id, card.name),
       faction: card.faction,
       cls: card.cls,
       level: 1,

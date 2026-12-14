@@ -11,15 +11,14 @@ import {
   squadFilledCount,
 } from '../engine/squad.ts'
 import { FACTIONS, type Card, type CombatClass, type Faction } from '../engine/types.ts'
+import { cardName, className, factionName, t } from '../i18n.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   CLASS_GLYPHS,
-  CLASS_LABELS,
   FACTION_COLORS,
-  FACTION_LABELS,
   colorToCss,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
@@ -112,7 +111,7 @@ export class SquadScene extends Phaser.Scene {
   }
 
   private buildHeader(): void {
-    this.add.text(L.margin, 28, 'Отряд', {
+    this.add.text(L.margin, 28, t('squad.title'), {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
@@ -122,7 +121,7 @@ export class SquadScene extends Phaser.Scene {
     this.add.text(
       L.margin,
       70,
-      '2 воина · 2 лучника · 2 мага · 2 всадника · 1 босс · вход от 1 карты',
+      t('squad.subtitle'),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -134,7 +133,7 @@ export class SquadScene extends Phaser.Scene {
     addSceneNav(this, SCENES.squad)
 
     if (this.store.warning) {
-      this.add.text(L.margin, 104, this.store.warning, {
+      this.add.text(L.margin, 104, t('meta.incompatibleSave'), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
@@ -169,7 +168,7 @@ export class SquadScene extends Phaser.Scene {
     active: readonly Faction[],
   ): void {
     layer.add(
-      this.add.text(PANEL_X0, 112, 'Знамя отряда', {
+      this.add.text(PANEL_X0, 112, t('squad.banner'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -179,7 +178,7 @@ export class SquadScene extends Phaser.Scene {
       this.add.text(
         PANEL_X0,
         142,
-        active.length > 0 ? 'Баннеры боссов активны' : 'Без босса знамя пусто · трейты неактивны',
+        active.length > 0 ? t('squad.bannersActive') : t('squad.bannerEmpty'),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
@@ -214,7 +213,7 @@ export class SquadScene extends Phaser.Scene {
 
       layer.add(
         this.add
-          .text(x, iconY + 36, FACTION_LABELS[faction], {
+          .text(x, iconY + 36, factionName(faction), {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
             color: colorToCss(enabled ? color : L.color.mute),
@@ -229,7 +228,7 @@ export class SquadScene extends Phaser.Scene {
     active: readonly Faction[],
   ): void {
     layer.add(
-      this.add.text(PANEL_X0, 300, 'Коллекция', {
+      this.add.text(PANEL_X0, 300, t('squad.collection'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -238,8 +237,8 @@ export class SquadScene extends Phaser.Scene {
 
     const hint =
       selectedSlot === null
-        ? 'Клик по пустому слоту выбирает класс'
-        : `Слот: ${CLASS_LABELS[SQUAD_SLOT_CLASSES[selectedSlot]]}`
+        ? t('squad.pickClass')
+        : t('squad.slot', { cls: className(SQUAD_SLOT_CLASSES[selectedSlot]) })
     layer.add(
       this.add.text(PANEL_X0, 328, hint, {
         fontFamily: L.family.sans,
@@ -267,7 +266,7 @@ export class SquadScene extends Phaser.Scene {
 
     if (entries.length === 0) {
       layer.add(
-        this.add.text(PANEL_X0, COLLECTION_TOP, 'Нет подходящих карт', {
+        this.add.text(PANEL_X0, COLLECTION_TOP, t('squad.noCards'), {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
           color: colorToCss(L.color.mute),
@@ -285,7 +284,7 @@ export class SquadScene extends Phaser.Scene {
         this.add.text(
           PANEL_X0,
           COLLECTION_TOP + MAX_ROWS * ROW_H,
-          `Ещё ${entries.length - MAX_ROWS}`,
+          t('squad.more', { count: entries.length - MAX_ROWS }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
@@ -341,7 +340,7 @@ export class SquadScene extends Phaser.Scene {
     }
 
     layer.add(
-      this.add.text(PANEL_X0 + 48, y - 12, card.name, {
+      this.add.text(PANEL_X0 + 48, y - 12, cardName(card.id, card.name), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.ink),
@@ -351,7 +350,11 @@ export class SquadScene extends Phaser.Scene {
       this.add.text(
         PANEL_X0 + 48,
         y + 6,
-        `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]} · ур. ${owned.level}`,
+        t('common.factionLine', {
+          faction: factionName(card.faction),
+          cls: className(card.cls),
+          level: owned.level,
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -367,8 +370,8 @@ export class SquadScene extends Phaser.Scene {
     const canEnter = canEnterDungeon(squad, this.cards)
     const full = isSquadComplete(squad, this.cards)
     const text = full
-      ? `Заполнено ${filled}/${SQUAD_SIZE} · полный отряд 2/2/2/2/1`
-      : `Заполнено ${filled}/${SQUAD_SIZE} · для входа хватит 1 карты`
+      ? t('squad.filledFull', { filled, size: SQUAD_SIZE })
+      : t('squad.filledMin', { filled, size: SQUAD_SIZE })
 
     layer.add(
       this.add.text(PANEL_X0, 920, text, {
@@ -384,7 +387,7 @@ export class SquadScene extends Phaser.Scene {
       y: VIEW.H - 70,
       width: PANEL_W,
       height: 56,
-      label: 'В данж',
+      label: t('squad.toDungeon'),
       enabled: canEnter,
       primary: canEnter,
       fontSize: L.font.h2,
@@ -413,7 +416,7 @@ export class SquadScene extends Phaser.Scene {
 
       layer.add(
         this.add
-          .text(x + SLOT_W / 2, GRID_TOP - 34, `${CLASS_LABELS[cls]} · ${slots.length}`, {
+          .text(x + SLOT_W / 2, GRID_TOP - 34, `${className(cls)} · ${slots.length}`, {
             fontFamily: L.family.serif,
             fontSize: L.font.h2,
             color: colorToCss(L.color.ink),
@@ -482,7 +485,7 @@ export class SquadScene extends Phaser.Scene {
         .text(
           x + SLOT_W / 2,
           y + SLOT_H / 2 + 26,
-          selected ? 'Выберите карту' : cls === 'boss' ? 'Пусто (опционально)' : 'Пусто',
+          selected ? t('squad.chooseCard') : cls === 'boss' ? t('squad.emptyOptional') : t('common.empty'),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -510,7 +513,7 @@ export class SquadScene extends Phaser.Scene {
 
     return {
       id: card.id,
-      name: card.name,
+      name: cardName(card.id, card.name),
       faction: card.faction,
       cls: card.cls,
       level: owned.level,
@@ -559,7 +562,7 @@ export class SquadScene extends Phaser.Scene {
         )
 
     if (target < 0) {
-      notice = `Нет свободного слота: ${CLASS_LABELS[card.cls]}`
+      notice = t('squad.noSlot', { cls: className(card.cls) })
       this.refresh()
       return
     }

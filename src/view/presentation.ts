@@ -2,6 +2,7 @@ import { balance } from '../engine/balance.ts'
 import type { ArtifactId } from '../engine/artifacts.ts'
 import type { CombatEvent, Side } from '../engine/combat.ts'
 import { COMBAT_CLASSES, type CombatClass, type Faction } from '../engine/types.ts'
+import { className, factionName, t } from '../i18n.ts'
 
 /** Playback speed of the combat view; the allowed values come from balance.json. */
 export type Speed = number
@@ -15,20 +16,25 @@ export const FACTION_COLORS: Record<Faction, number> = {
   demon: 0xd9534f,
 }
 
-export const FACTION_LABELS: Record<Faction, string> = {
-  light: 'Свет',
-  darkness: 'Тьма',
-  horde: 'Орда',
-  demon: 'Демоны',
-}
+/**
+ * The label tables stay exported for existing tests and callers, but the
+ * getters resolve through the active locale so a language switch is not frozen
+ * at module-import time. New code should prefer `factionName`/`className`.
+ */
+export const FACTION_LABELS = {
+  get light() { return factionName('light') },
+  get darkness() { return factionName('darkness') },
+  get horde() { return factionName('horde') },
+  get demon() { return factionName('demon') },
+} satisfies Record<Faction, string>
 
-export const CLASS_LABELS: Record<CombatClass, string> = {
-  warrior: 'Воин',
-  archer: 'Лучник',
-  mage: 'Маг',
-  rider: 'Всадник',
-  boss: 'Босс',
-}
+export const CLASS_LABELS = {
+  get warrior() { return className('warrior') },
+  get archer() { return className('archer') },
+  get mage() { return className('mage') },
+  get rider() { return className('rider') },
+  get boss() { return className('boss') },
+} satisfies Record<CombatClass, string>
 
 export const CLASS_GLYPHS: Record<CombatClass, string> = {
   warrior: '⚔',
@@ -38,12 +44,12 @@ export const CLASS_GLYPHS: Record<CombatClass, string> = {
   boss: '♛',
 }
 
-export const ARTIFACT_LABELS: Record<ArtifactId, string> = {
-  vitality: 'Живучесть',
-  sharpening: 'Заточка',
-  regeneration: 'Регенерация',
-  thorns: 'Шипы',
-}
+export const ARTIFACT_LABELS = {
+  get vitality() { return t('artifact.vitality') },
+  get sharpening() { return t('artifact.sharpening') },
+  get regeneration() { return t('artifact.regeneration') },
+  get thorns() { return t('artifact.thorns') },
+} satisfies Record<ArtifactId, string>
 
 export const ARTIFACT_GLYPHS: Record<ArtifactId, string> = {
   vitality: '❤',
@@ -100,39 +106,72 @@ export function otherSpeed(speed: Speed): Speed {
   return options[(index + 1) % options.length] ?? speed
 }
 
-/** Human-readable log line for one engine event. */
+/** Human-readable localized log line for one engine event. */
 export function formatEvent(event: CombatEvent, names: SideNames): string {
   switch (event.type) {
     case 'combatStart':
-      return 'Бой начался'
+      return t('combat.event.start')
     case 'initiative': {
       if (event.tieBreak === 'coinFlip') {
         const roll = event.roll ?? 0
-        return `Инициатива: равная скорость ${event.playerSpeed} → coin flip (${roll.toFixed(2)}), первый удар: ${names[event.first]}`
+        return t('combat.event.initiativeCoin', {
+          speed: event.playerSpeed,
+          roll: roll.toFixed(2),
+          name: names[event.first],
+        })
       }
       const firstSpeed =
         event.first === 'player' ? event.playerSpeed : event.enemySpeed
       const secondSpeed =
         event.first === 'player' ? event.enemySpeed : event.playerSpeed
       const relation = firstSpeed === secondSpeed ? '=' : '>'
-      return `Первый удар: ${names[event.first]} (скорость ${firstSpeed} ${relation} ${secondSpeed})`
+      return t('combat.event.initiative', {
+        name: names[event.first],
+        first: firstSpeed,
+        relation,
+        second: secondSpeed,
+      })
     }
     case 'suppress':
-      return `${names[event.side]}: трейт «${FACTION_LABELS[event.faction]}» подавлен`
+      return t('combat.event.suppress', {
+        side: names[event.side],
+        faction: factionName(event.faction),
+      })
     case 'steal':
-      return `${names[event.to]} крадёт ${event.hp} HP и ${event.atk} атаки у стороны «${names[event.from]}»`
+      return t('combat.event.steal', {
+        to: names[event.to],
+        hp: event.hp,
+        atk: event.atk,
+        from: names[event.from],
+      })
     case 'hit': {
-      if (event.evade) return `${names[event.src]} промахивается по ${names[event.dst]}`
-      const crit = event.crit ? ' · крит' : ''
-      return `${names[event.src]} → ${names[event.dst]}: ${event.dmg} урона (${event.eff})${crit}`
+      if (event.evade) {
+        return t('combat.event.evade', {
+          src: names[event.src],
+          dst: names[event.dst],
+        })
+      }
+      return t(event.crit ? 'combat.event.hitCrit' : 'combat.event.hit', {
+        src: names[event.src],
+        dst: names[event.dst],
+        dmg: event.dmg,
+        eff: event.eff,
+      })
     }
     case 'thorns':
-      return `${names[event.src]} отражает ${event.eff} урона в ${names[event.dst]}`
+      return t('combat.event.thorns', {
+        src: names[event.src],
+        eff: event.eff,
+        dst: names[event.dst],
+      })
     case 'revive':
-      return `${names[event.side]} воскресает с ${event.hp} HP`
+      return t('combat.event.revive', {
+        side: names[event.side],
+        hp: event.hp,
+      })
     case 'death':
-      return `${names[event.side]} погибает`
+      return t('combat.event.death', { side: names[event.side] })
     case 'combatEnd':
-      return `Победа: ${names[event.winner]}`
+      return t('combat.event.end', { name: names[event.winner] })
   }
 }

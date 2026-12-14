@@ -1,4 +1,5 @@
 import type { RunOutcome } from '../engine/progression.ts'
+import { t } from '../i18n.ts'
 import { SCENES, type SceneKey } from './routing.ts'
 
 export interface RunResultAction {
@@ -19,13 +20,13 @@ export interface RunResultView {
 export function runResultView(outcome: RunOutcome): RunResultView {
   if (outcome === 'failed') {
     return {
-      title: 'Забег провален',
-      subtitle: 'Отряд потерян',
+      title: t('results.failedTitle'),
+      subtitle: t('results.failedSubtitle'),
       actions: [
-        { label: 'В меню', scene: SCENES.menu, primary: true },
-        { label: 'В коллекцию', scene: SCENES.collection, primary: false },
+        { label: t('results.menu'), scene: SCENES.menu, primary: true },
+        { label: t('results.collection'), scene: SCENES.collection, primary: false },
         {
-          label: 'Сброс прогресса',
+          label: t('results.reset'),
           scene: SCENES.menu,
           primary: false,
           reset: true,
@@ -36,21 +37,21 @@ export function runResultView(outcome: RunOutcome): RunResultView {
 
   if (outcome === 'cleared') {
     return {
-      title: 'Босс повержен',
-      subtitle: 'Подземелье пройдено',
+      title: t('results.bossTitle'),
+      subtitle: t('results.clearedSubtitle'),
       actions: [
-        { label: 'В коллекцию', scene: SCENES.collection, primary: true },
-        { label: 'Отряд', scene: SCENES.squad, primary: false },
+        { label: t('results.collection'), scene: SCENES.collection, primary: true },
+        { label: t('results.squad'), scene: SCENES.squad, primary: false },
       ],
     }
   }
 
   return {
-    title: 'Эвакуация',
-    subtitle: 'Отряд выбрался после 9-го раунда',
+    title: t('results.evacuationTitle'),
+    subtitle: t('results.evacuationSubtitle'),
     actions: [
-      { label: 'В коллекцию', scene: SCENES.collection, primary: true },
-      { label: 'Отряд', scene: SCENES.squad, primary: false },
+      { label: t('results.collection'), scene: SCENES.collection, primary: true },
+      { label: t('results.squad'), scene: SCENES.squad, primary: false },
     ],
   }
 }

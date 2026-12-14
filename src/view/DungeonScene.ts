@@ -41,6 +41,7 @@ import {
   squadRunCards,
 } from '../engine/squad.ts'
 import type { Card, CombatClass } from '../engine/types.ts'
+import { cardName as localizedCardName, className, factionName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
@@ -51,9 +52,6 @@ import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
-  ARTIFACT_LABELS,
-  CLASS_LABELS,
-  FACTION_LABELS,
   colorToCss,
   defaultSpeed,
   formatEvent,
@@ -210,20 +208,20 @@ export class DungeonScene extends Phaser.Scene {
   }
 
   private buildStart(): void {
-    this.buildHeader('Подземелье', 'Три данжа · 9 раундов и босс в каждом')
+    this.buildHeader(t('dungeonScene.title'), t('dungeonScene.subtitle'))
 
     if (!canEnterDungeon(this.store.state.squad, this.cards)) {
-      this.add.text(L.margin, 140, 'Сначала добавьте в отряд хотя бы одну карту.', {
+      this.add.text(L.margin, 140, t('dungeonScene.needCard'), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
         shadow: TEXT_SHADOW,
       })
-      this.textButton(L.margin + 130, 190, 260, 56, 'В отряд', 'squad', true)
+      this.textButton(L.margin + 130, 190, 260, 56, t('dungeonScene.toSquad'), 'squad', true)
       return
     }
 
-    this.add.text(L.margin, 130, 'Выберите данж', {
+    this.add.text(L.margin, 130, t('dungeonScene.choose'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -254,7 +252,7 @@ export class DungeonScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
     rect.on('pointerdown', () => this.begin(definition))
 
-    this.add.text(x + 24, y + 22, definition.name, {
+    this.add.text(x + 24, y + 22, t('dungeon.' + definition.id), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.gold),
@@ -262,7 +260,10 @@ export class DungeonScene extends Phaser.Scene {
     this.add.text(
       x + 24,
       y + 58,
-      `${definition.rounds.length} раундов · босс: ${boss?.name ?? definition.boss.cardId}`,
+      t('dungeonScene.definitionLine', {
+        rounds: definition.rounds.length,
+        boss: localizedCardName(definition.boss.cardId, boss?.name ?? definition.boss.cardId),
+      }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -270,7 +271,7 @@ export class DungeonScene extends Phaser.Scene {
         wordWrap: { width: width - 48, useAdvancedWrap: true },
       },
     )
-    this.add.text(x + 24, y + 104, `Уровень врагов: ${maxLevel}`, {
+    this.add.text(x + 24, y + 104, t('dungeonScene.enemyLevel', { level: maxLevel }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.ink),
@@ -280,7 +281,7 @@ export class DungeonScene extends Phaser.Scene {
       y: y + height - 48,
       width: 200,
       height: 48,
-      label: 'Начать забег',
+      label: t('dungeonScene.start'),
       primary: true,
       onClick: () => this.begin(definition),
     })
@@ -318,8 +319,12 @@ export class DungeonScene extends Phaser.Scene {
     const total = balance.dungeon.bossRound
 
     this.buildHeader(
-      definition.name,
-      `Раунд ${current}/${total} · ${definition.rounds.length} обычных + босс`,
+      t('dungeon.' + definition.id),
+      t('dungeonScene.roundLine', {
+        current,
+        total,
+        rounds: definition.rounds.length,
+      }),
     )
 
     this.buildRoster(run)
@@ -330,13 +335,13 @@ export class DungeonScene extends Phaser.Scene {
   private buildRoster(run: MetaRun): void {
     const available = new Set(availableCardIds(run.dungeon))
 
-    this.add.text(L.margin, 105, 'Отряд', {
+    this.add.text(L.margin, 105, t('dungeonScene.squad'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
       shadow: TEXT_SHADOW,
     })
-    this.add.text(L.margin, 133, 'Клик по доступной карте отправляет её в бой', {
+    this.add.text(L.margin, 133, t('dungeonScene.squadHint'), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
@@ -391,15 +396,17 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     const badge = isAvailable
-      ? { label: 'В бой', color: L.color.success }
+      ? { label: t('dungeonScene.toBattle'), color: L.color.success }
       : eliminated
-        ? { label: 'Выбыл', color: L.color.danger }
+        ? { label: t('dungeonScene.eliminated'), color: L.color.danger }
         : card.isBoss
           ? {
-              label: `Только раунд ${balance.dungeon.bossCardDeployRound}`,
+              label: t('dungeonScene.bossRoundOnly', {
+                round: balance.dungeon.bossCardDeployRound,
+              }),
               color: L.color.warning,
             }
-          : { label: 'Отдых', color: L.color.mute }
+          : { label: t('dungeonScene.rest'), color: L.color.mute }
 
     this.addBadge(x + CARD_W / 2, y + CARD_H + 10, badge.label, badge.color)
     this.buildMatrixHints(card.cls, x + CARD_W / 2, y + CARD_H + 42, CARD_W)
@@ -453,7 +460,7 @@ export class DungeonScene extends Phaser.Scene {
   ): number {
     if (cls === 'boss') {
       const neutral = this.add
-        .text(cx, top, 'нейтрален: матрица без бонусов', {
+        .text(cx, top, t('dungeonScene.neutral'), {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
           color: colorToCss(L.color.mute),
@@ -466,11 +473,11 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     const hints = matrixHints(cls)
-    const strong = hints.strong.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
-    const weak = hints.weak.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+    const strong = hints.strong.map((entry) => className(entry)).join(', ') || '—'
+    const weak = hints.weak.map((entry) => className(entry)).join(', ') || '—'
 
     const strongText = this.add
-      .text(cx, top, `атакует сильнее: ${strong}`, {
+      .text(cx, top, t('dungeonScene.strong', { classes: strong }), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.matrixStrong),
@@ -480,7 +487,7 @@ export class DungeonScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0)
     const weakText = this.add
-      .text(cx, top + strongText.height + 2, `получает больше урона от: ${weak}`, {
+      .text(cx, top + strongText.height + 2, t('dungeonScene.weak', { classes: weak }), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.matrixWeak),
@@ -496,14 +503,14 @@ export class DungeonScene extends Phaser.Scene {
   private buildEnemy(definition: DungeonDefinition, run: MetaRun): void {
     const config = enemyAt(definition, run.dungeon.round)
 
-    this.add.text(PANEL_X + L.margin, 105, 'Следующий враг', {
+    this.add.text(PANEL_X + L.margin, 105, t('dungeonScene.nextEnemy'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
 
     if (!config) {
-      this.add.text(PANEL_X + L.margin, 146, 'Раунды закончились', {
+      this.add.text(PANEL_X + L.margin, 146, t('dungeonScene.roundsOver'), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.mute),
@@ -525,7 +532,10 @@ export class DungeonScene extends Phaser.Scene {
     const isBoss = run.dungeon.round === balance.dungeon.bossRound
 
     this.add
-      .text(PANEL_MID, infoTop, `${card.name} · ур. ${config.level}`, {
+      .text(PANEL_MID, infoTop, t('dungeonScene.enemyIdentity', {
+        name: localizedCardName(card.id, card.name),
+        level: config.level,
+      }), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(isBoss ? L.color.danger : L.color.dim),
@@ -536,8 +546,11 @@ export class DungeonScene extends Phaser.Scene {
         PANEL_MID,
         infoTop + 22,
         isBoss
-          ? `БОСС · ${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`
-          : `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`,
+          ? t('dungeonScene.bossIdentity', {
+              faction: factionName(card.faction),
+              cls: className(card.cls),
+            })
+          : `${factionName(card.faction)} · ${className(card.cls)}`,
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -549,7 +562,7 @@ export class DungeonScene extends Phaser.Scene {
       .text(
         PANEL_MID,
         infoTop + 44,
-        traitActive ? 'Трейт врага: активен' : 'Трейт врага: не активен',
+        traitActive ? t('dungeonScene.traitActive') : t('dungeonScene.traitInactive'),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -568,28 +581,28 @@ export class DungeonScene extends Phaser.Scene {
     const nextStones = roundStones(nextRound)
     const textX = PANEL_X + L.margin
 
-    this.add.text(textX, 580, 'Забег', {
+    this.add.text(textX, 580, t('dungeonScene.run'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
-    this.add.text(textX, 614, `Сыграно раундов: ${roundsPlayed}`, {
+    this.add.text(textX, 614, t('dungeonScene.roundsPlayed', { rounds: roundsPlayed }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
     })
-    this.add.text(textX, 640, `Золото за забег: ${currentGold}`, {
+    this.add.text(textX, 640, t('dungeonScene.goldRun', { gold: currentGold }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.gold),
     })
-    this.add.text(textX, 666, `Камни за забег: ${currentStones} ◆`, {
+    this.add.text(textX, 666, t('dungeonScene.stonesRun', { stones: currentStones }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.xp),
     })
 
-    const milestoneLabel = this.add.text(textX, 692, 'Вехи камней:', {
+    const milestoneLabel = this.add.text(textX, 692, t('dungeonScene.milestones'), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
@@ -613,11 +626,15 @@ export class DungeonScene extends Phaser.Scene {
       )
     })
 
-    const rewardText = `Награда за раунд: ${roundGold(run.dungeon.seed, nextRound)} золота`
+    const rewardText = t('dungeonScene.rewardRound', {
+      gold: roundGold(run.dungeon.seed, nextRound),
+    })
     this.add.text(
       textX,
       716,
-      nextGoldBonus > 0 ? `${rewardText} + ${nextGoldBonus} за босса` : rewardText,
+      nextGoldBonus > 0
+        ? t('dungeonScene.rewardBoss', { base: rewardText, bonus: nextGoldBonus })
+        : rewardText,
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -626,13 +643,13 @@ export class DungeonScene extends Phaser.Scene {
       },
     )
     if (nextStones > 0) {
-      this.add.text(textX, 738, `Бонус раунда: +${nextStones} камень`, {
+      this.add.text(textX, 738, t('dungeonScene.roundBonus', { stones: nextStones }), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.xp),
       })
     }
-    this.add.text(textX, 762, definition.name, {
+    this.add.text(textX, 762, t('dungeon.' + definition.id), {
       fontFamily: L.family.sans,
       fontSize: L.font.tiny,
       color: colorToCss(L.color.mute),
@@ -644,7 +661,9 @@ export class DungeonScene extends Phaser.Scene {
       y: VIEW.H - 80,
       width: L.panelW - L.margin * 2,
       height: 58,
-      label: evacuate ? 'Эвакуация' : 'Эвакуация после 9-го раунда',
+      label: evacuate
+        ? t('dungeonScene.evacuate')
+        : t('dungeonScene.evacuateAfter'),
       enabled: evacuate,
       primary: false,
       tone: evacuate ? L.color.warning : L.color.mute,
@@ -668,7 +687,7 @@ export class DungeonScene extends Phaser.Scene {
 
     this.playDuel(prepared, {
       player: this.cardName(cardId),
-      enemy: enemyCard?.name ?? config.cardId,
+      enemy: localizedCardName(config.cardId, enemyCard?.name ?? config.cardId),
     })
   }
 
@@ -688,7 +707,7 @@ export class DungeonScene extends Phaser.Scene {
       .setStrokeStyle(3, L.color.line)
 
     this.add
-      .text(VIEW.W / 2, 158, `Дуэль · раунд ${round}`, {
+      .text(VIEW.W / 2, 158, t('dungeonScene.duelRound', { round }), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.gold),
@@ -763,7 +782,7 @@ export class DungeonScene extends Phaser.Scene {
     this.add
       .rectangle(VIEW.W / 2, 820, 1200, 190, L.color.surface2)
       .setStrokeStyle(2, L.color.line)
-    this.add.text(VIEW.W / 2 - 580, 742, 'Журнал боя', {
+    this.add.text(VIEW.W / 2 - 580, 742, t('dungeonScene.battleLog'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -781,12 +800,12 @@ export class DungeonScene extends Phaser.Scene {
       y: 158,
       width: 220,
       height: 48,
-      label: 'Скорость: 1x',
+      label: t('dungeonScene.speedLabel', { speed: 1 }),
       onClick: () => {
         const runner = this.duel?.runner
         if (!runner) return
         runner.setSpeed(otherSpeed(runner.currentSpeed))
-        speedButton.setLabel(`Скорость: ${runner.currentSpeed}x`)
+        speedButton.setLabel(t('dungeonScene.speedLabel', { speed: runner.currentSpeed }))
       },
     })
 
@@ -865,7 +884,7 @@ export class DungeonScene extends Phaser.Scene {
       .setStrokeStyle(3, win ? L.color.success : L.color.danger)
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 240, win ? 'Победа' : 'Поражение', {
+      .text(VIEW.W / 2, VIEW.H / 2 - 240, win ? t('dungeonScene.win') : t('dungeonScene.lose'), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(win ? L.color.success : L.color.danger),
@@ -875,7 +894,12 @@ export class DungeonScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 196,
-        `Раунд ${result.round} · ${duel.names.player} HP ${result.hpBefore} → ${result.hpAfter}`,
+        t('dungeonScene.roundHp', {
+          round: result.round,
+          name: duel.names.player,
+          before: result.hpBefore,
+          after: result.hpAfter,
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
@@ -888,7 +912,11 @@ export class DungeonScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 146,
-        `Тиков: ${summary.ticks} · удары: ${result.stats.hits} (+${xpFromHits(result.stats.hits)} XP)`,
+        t('dungeonScene.ticksHits', {
+          ticks: summary.ticks,
+          hits: result.stats.hits,
+          xp: xpFromHits(result.stats.hits),
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
@@ -902,7 +930,12 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 96 + index * 40,
-          `${row.name}: урон ${row.dealt} · эффект ${row.effective} · получено ${row.taken}`,
+          t('dungeonScene.statsRow', {
+            name: row.name,
+            dealt: row.dealt,
+            effective: row.effective,
+            taken: row.taken,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -915,8 +948,8 @@ export class DungeonScene extends Phaser.Scene {
     if (win) {
       const goldText =
         bossGold > 0
-          ? `Золото: +${reward} (+${bossGold} за босса)`
-          : `Золото: +${reward}`
+          ? t('dungeonScene.goldBoss', { gold: reward, bonus: bossGold })
+          : t('dungeonScene.gold', { gold: reward })
       this.add
         .text(VIEW.W / 2, VIEW.H / 2 + 12, goldText, {
           fontFamily: L.family.sans,
@@ -926,7 +959,7 @@ export class DungeonScene extends Phaser.Scene {
         .setOrigin(0.5)
       if (stones > 0) {
         this.add
-          .text(VIEW.W / 2, VIEW.H / 2 + 38, `Камни: +${stones} ◆`, {
+          .text(VIEW.W / 2, VIEW.H / 2 + 38, t('dungeonScene.stones', { stones }), {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
             color: colorToCss(L.color.xp),
@@ -935,7 +968,7 @@ export class DungeonScene extends Phaser.Scene {
       }
     } else {
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 + 12, 'Добыча потеряна', {
+        .text(VIEW.W / 2, VIEW.H / 2 + 12, t('dungeonScene.lootLost'), {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
           color: colorToCss(L.color.danger),
@@ -957,7 +990,9 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 + 86,
-          `${ARTIFACT_GLYPHS[bossDrop]} Артефакт: ${ARTIFACT_LABELS[bossDrop]}`,
+          `${ARTIFACT_GLYPHS[bossDrop]} ${t('common.artifact', {
+            name: t('artifact.' + bossDrop),
+          })}`,
           {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
@@ -969,7 +1004,7 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 + 116,
-          alreadyOwned ? 'Уже в коллекции' : 'Добавлен в коллекцию',
+          alreadyOwned ? t('common.alreadyOwned') : t('common.addedToCollection'),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -984,7 +1019,7 @@ export class DungeonScene extends Phaser.Scene {
       y: VIEW.H / 2 + 200,
       width: 260,
       height: 58,
-      label: 'Дальше',
+      label: t('dungeonScene.next'),
       primary: true,
       onClick: () => {
         this.duel = null
@@ -1065,7 +1100,7 @@ export class DungeonScene extends Phaser.Scene {
 
     if (resolution.outcome === 'failed') {
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 208, 'Добыча потеряна', {
+        .text(VIEW.W / 2, VIEW.H / 2 - 208, t('dungeonScene.lootLost'), {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
           color: colorToCss(L.color.danger),
@@ -1076,7 +1111,10 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 226,
-          `Золото: ${resolution.gold > 0 ? '+' : ''}${resolution.gold}`,
+          t('dungeonScene.goldDelta', {
+            sign: resolution.gold > 0 ? '+' : '',
+            gold: resolution.gold,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.h2,
@@ -1090,7 +1128,10 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 190,
-          `Камни: ${resolution.stones > 0 ? '+' : ''}${resolution.stones} ◆`,
+          t('dungeonScene.stonesDelta', {
+            sign: resolution.stones > 0 ? '+' : '',
+            stones: resolution.stones,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.h2,
@@ -1103,7 +1144,7 @@ export class DungeonScene extends Phaser.Scene {
     }
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 136, 'Опыт отряда', {
+      .text(VIEW.W / 2, VIEW.H / 2 - 136, t('dungeonScene.xpTitle'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -1122,7 +1163,13 @@ export class DungeonScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 96 + index * 32,
-          `${this.cardName(delta.cardId)}: +${delta.hitXp} за удары · +${delta.outcomeBonus} бонус = ${sign}${delta.delta} XP`,
+          t('dungeonScene.xpLine', {
+            name: this.cardName(delta.cardId),
+            hitXp: delta.hitXp,
+            bonus: delta.outcomeBonus,
+            sign,
+            delta: delta.delta,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -1195,7 +1242,7 @@ export class DungeonScene extends Phaser.Scene {
 
     return {
       id: card.cardId,
-      name: definition?.name ?? baseId,
+      name: localizedCardName(card.cardId, definition?.name ?? baseId),
       faction: card.faction,
       cls: card.cls,
       level: owned?.level ?? 1,
@@ -1220,7 +1267,7 @@ export class DungeonScene extends Phaser.Scene {
     const stats = card.levels[config.level - 1] ?? card.levels[0]
     return {
       id: card.id,
-      name: card.name,
+      name: localizedCardName(card.id, card.name),
       faction: card.faction,
       cls: card.cls,
       level: config.level,
@@ -1238,9 +1285,9 @@ export class DungeonScene extends Phaser.Scene {
 
   private cardName(cardId: string): string {
     const direct = this.cards.find((card) => card.id === cardId)
-    if (direct) return direct.name
+    if (direct) return localizedCardName(direct.id, direct.name)
 
     const base = this.cards.find((card) => card.id === baseCardId(cardId))
-    return base?.name ?? cardId
+    return localizedCardName(baseCardId(cardId), base?.name ?? cardId)
   }
 }

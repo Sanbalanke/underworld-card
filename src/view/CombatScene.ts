@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
 import { createCombat, type CombatState, type Side } from '../engine/combat.ts'
+import { cardName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { CombatRunner } from './combatRunner.ts'
 import { createDemoFight } from './demoFight.ts'
@@ -63,7 +64,10 @@ export class CombatScene extends Phaser.Scene {
     addSceneBackground(this, null)
 
     const demo = createDemoFight()
-    this.names = { player: demo.player.name, enemy: demo.enemy.name }
+    this.names = {
+      player: cardName(demo.player.combatant.cardId, demo.player.name),
+      enemy: cardName(demo.enemy.combatant.cardId, demo.enemy.name),
+    }
     this.feed = new EventFeed(this.names, LOG_LIMIT)
     this.state = createCombat(demo.player.combatant, demo.enemy.combatant, {
       seed: balance.combat.defaultSeed,
@@ -83,7 +87,7 @@ export class CombatScene extends Phaser.Scene {
 
   private buildHeader(): void {
     this.add
-      .text(VIEW.W / 2, L.margin, COMBAT_SANDBOX_LABEL, {
+      .text(VIEW.W / 2, L.margin, COMBAT_SANDBOX_LABEL(), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.ink),
@@ -91,7 +95,10 @@ export class CombatScene extends Phaser.Scene {
       .setOrigin(0.5)
 
     this.add
-      .text(VIEW.W / 2, L.margin + 40, `${this.names.player} против ${this.names.enemy}`, {
+      .text(VIEW.W / 2, L.margin + 40, t('combat.playerVsEnemy', {
+        player: this.names.player,
+        enemy: this.names.enemy,
+      }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.dim),
@@ -116,7 +123,7 @@ export class CombatScene extends Phaser.Scene {
       y: L.margin + 8,
       width: 200,
       height: 44,
-      label: 'Скорость: 1x',
+      label: t('combat.speed', { speed: 1 }),
       onClick: () => this.toggleSpeed(),
     })
     this.speedLabel = button.label
@@ -157,7 +164,7 @@ export class CombatScene extends Phaser.Scene {
       .rectangle(VIEW.W / 2, LOG_Y, VIEW.W - L.margin * 4, LOG_HEIGHT, L.color.surface)
       .setStrokeStyle(2, L.color.line)
 
-    this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 20, 'Журнал боя', {
+    this.add.text(L.margin * 2, LOG_Y - LOG_HEIGHT / 2 + 20, t('combat.log'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.dim),
@@ -213,7 +220,7 @@ export class CombatScene extends Phaser.Scene {
     if (this.state.winner || !this.runner) return
 
     this.runner.setSpeed(otherSpeed(this.runner.currentSpeed))
-    this.speedLabel.setText(`Скорость: ${this.runner.currentSpeed}x`)
+    this.speedLabel.setText(t('combat.speed', { speed: this.runner.currentSpeed }))
   }
 
   private refresh(): void {
@@ -249,14 +256,14 @@ export class CombatScene extends Phaser.Scene {
       .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold)
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 140, `Победа: ${summary.winnerName}`, {
+      .text(VIEW.W / 2, VIEW.H / 2 - 140, t('combat.victory', { name: summary.winnerName }), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.gold),
       })
       .setOrigin(0.5)
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 80, `Тиков: ${summary.ticks}`, {
+      .text(VIEW.W / 2, VIEW.H / 2 - 80, t('combat.ticks', { ticks: summary.ticks }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.dim),
@@ -268,7 +275,12 @@ export class CombatScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 20 + index * 40,
-          `${row.name}: урон ${row.dealt} · эффект ${row.effective} · получено ${row.taken}`,
+          t('combat.statsRow', {
+            name: row.name,
+            dealt: row.dealt,
+            effective: row.effective,
+            taken: row.taken,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -283,7 +295,7 @@ export class CombatScene extends Phaser.Scene {
       y: VIEW.H / 2 + 150,
       width: 240,
       height: 50,
-      label: 'Ещё бой',
+      label: t('combat.again'),
       primary: true,
       fontSize: L.font.h2,
       onClick: () => restartScene(this),

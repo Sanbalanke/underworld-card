@@ -3,7 +3,8 @@ import { balance } from '../engine/balance.ts'
 import { goalSlots } from '../engine/dungeonMeta.ts'
 import type { MetaState } from '../engine/meta.ts'
 import { L, TEXT_SHADOW } from './layout.ts'
-import { ARTIFACT_GLYPHS, ARTIFACT_LABELS, colorToCss } from './presentation.ts'
+import { t } from '../i18n.ts'
+import { ARTIFACT_GLYPHS, colorToCss } from './presentation.ts'
 
 export interface GoalTrackerRect {
   x: number
@@ -30,7 +31,7 @@ export function addGoalTracker(
   scene.add.text(
     rect.x,
     rect.y,
-    `Цель кампании · ${collected}/${balance.goalTarget}`,
+    t('goal.title', { collected, target: balance.goalTarget }),
     {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
@@ -66,7 +67,7 @@ export function addGoalTracker(
       .text(
         centerX,
         top + 58,
-        slot.owned ? ARTIFACT_LABELS[slot.artifactId] : 'Не найден',
+        slot.owned ? t('artifact.' + slot.artifactId) : t('goal.notFound'),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
@@ -76,7 +77,7 @@ export function addGoalTracker(
       .setOrigin(0.5, 0)
 
     scene.add
-      .text(centerX, top + 82, slot.dungeonName, {
+      .text(centerX, top + 82, t('dungeon.' + slot.dungeonId), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.dim),

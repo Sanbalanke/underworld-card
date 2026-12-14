@@ -1,5 +1,6 @@
 import { balance } from '../engine/balance.ts'
 import type { MetaState } from '../engine/meta.ts'
+import { t } from '../i18n.ts'
 
 /** Single source of scene keys used by the router and scene navigation. */
 export const SCENES = {
@@ -27,13 +28,13 @@ export interface NavItem {
  * here: `?scene=combat` remains a debug/demo sandbox entry point only.
  */
 export const MAIN_NAV: readonly NavItem[] = [
-  { scene: SCENES.menu, label: 'Меню' },
-  { scene: SCENES.collection, label: 'Коллекция' },
-  { scene: SCENES.shop, label: 'Магазин' },
-  { scene: SCENES.squad, label: 'Отряд' },
+  { scene: SCENES.menu, get label() { return t('nav.menu') } },
+  { scene: SCENES.collection, get label() { return t('nav.collection') } },
+  { scene: SCENES.shop, get label() { return t('nav.shop') } },
+  { scene: SCENES.squad, get label() { return t('nav.squad') } },
 ]
 
-export const COMBAT_SANDBOX_LABEL = 'Песочница боя'
+export const COMBAT_SANDBOX_LABEL = () => t('nav.combat')
 
 export function isSceneKey(value: string | null | undefined): value is SceneKey {
   return (
@@ -81,39 +82,39 @@ export function menuActions(state: MetaState): MenuAction[] {
       id: 'dungeon',
       label:
         dungeonRun?.round != null
-          ? `Продолжить забег · раунд ${dungeonRun.round}`
-          : 'Новый забег',
+          ? t('menu.continueRun', { round: dungeonRun.round })
+          : t('menu.newRun'),
       target: SCENES.dungeon,
-      note: dungeonRun === null ? null : 'сохранённый забег',
+      note: dungeonRun === null ? null : t('menu.savedRun'),
     },
     {
       id: 'tournament',
       label:
         tournamentRun?.tournament && !tournamentRun.tournament.finished
-          ? `Продолжить турнир · раунд ${tournamentRun.round}`
-          : 'Турнир',
+          ? t('menu.continueTournament', { round: tournamentRun.round })
+          : t('menu.tournament'),
       target: SCENES.tournament,
       note:
         tournamentRun?.tournament && !tournamentRun.tournament.finished
           ? null
           : state.gold < bet
-            ? `нужно ${bet} золота`
-            : `ставка ${bet}`,
+            ? t('menu.needGold', { gold: bet })
+            : t('menu.bet', { bet }),
     },
-    { id: 'squad', label: 'Отряд', target: SCENES.squad, note: null },
-    { id: 'collection', label: 'Коллекция', target: SCENES.collection, note: null },
-    { id: 'shop', label: 'Магазин', target: SCENES.shop, note: null },
+    { id: 'squad', label: t('menu.squad'), target: SCENES.squad, note: null },
+    { id: 'collection', label: t('menu.collection'), target: SCENES.collection, note: null },
+    { id: 'shop', label: t('menu.shop'), target: SCENES.shop, note: null },
     {
       id: 'settings',
-      label: 'Настройки',
+      label: t('menu.settings'),
       target: null,
-      note: 'в разработке',
+      note: t('menu.inDevelopment'),
     },
     {
       id: 'new-game',
-      label: 'Сброс прогресса',
+      label: t('menu.reset'),
       target: null,
-      note: 'сброс',
+      note: t('menu.resetNote'),
     },
   ]
 }

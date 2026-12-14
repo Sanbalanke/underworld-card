@@ -47,6 +47,7 @@ import {
 } from '../engine/squad.ts'
 import type { Card, CombatClass, Faction } from '../engine/types.ts'
 import { xpFromHits } from '../engine/xp.ts'
+import { cardName as localizedCardName, className, factionName, t, traitName } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
@@ -58,9 +59,6 @@ import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
-  ARTIFACT_LABELS,
-  CLASS_LABELS,
-  FACTION_LABELS,
   colorToCss,
   defaultSpeed,
   formatEvent,
@@ -119,13 +117,6 @@ const PICKER_BADGE_H = 24
 const PICKER_RIGHT_EDGE = PANEL_X - L.edge
 
 /** TR-01 trait names shown on the enemy info panel. */
-const TRAIT_TITLES: Record<Faction, string> = {
-  light: 'подавление',
-  darkness: 'воскрешение',
-  horde: 'берсерк',
-  demon: 'кража',
-}
-
 const TRAIT_TYPES: Record<Faction, string> = {
   light: 'suppress',
   darkness: 'revive',
@@ -140,15 +131,6 @@ const NODE_GLYPHS: Record<GraphNodeType, string> = {
   chest: '⌂',
   boss: '☠',
   exit: '⎋',
-}
-
-const NODE_LABELS: Record<GraphNodeType, string> = {
-  entrance: 'Вход',
-  enemy: 'Враг',
-  trap: 'Ловушка',
-  chest: 'Сундук',
-  boss: 'Босс',
-  exit: 'Выход',
 }
 
 const NODE_COLORS: Record<GraphNodeType, number> = {
@@ -294,10 +276,10 @@ export class MapScene extends Phaser.Scene {
   }
 
   private buildStart(): void {
-    this.buildHeader('Подземелье', 'Node-map · три данжа · сундуки, ловушки и босс')
+    this.buildHeader(t('map.title'), t('map.subtitle'))
 
     if (!canEnterDungeon(this.store.state.squad, this.cards)) {
-      this.add.text(L.margin, 140, 'Сначала добавьте в отряд хотя бы одну карту.', {
+      this.add.text(L.margin, 140, t('map.needCard'), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.warning),
@@ -308,13 +290,13 @@ export class MapScene extends Phaser.Scene {
         y: 190,
         width: 260,
         height: 56,
-        label: 'В отряд',
+        label: t('map.toSquad'),
         onClick: () => startScene(this, SCENES.squad),
       })
       return
     }
 
-    this.add.text(L.margin, 130, 'Выберите данж', {
+    this.add.text(L.margin, 130, t('map.chooseDungeon'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -345,7 +327,7 @@ export class MapScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
     rect.on('pointerdown', () => this.begin(definition))
 
-    this.add.text(x + 24, y + 22, definition.name, {
+    this.add.text(x + 24, y + 22, t('dungeon.' + definition.id), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.gold),
@@ -353,7 +335,10 @@ export class MapScene extends Phaser.Scene {
     this.add.text(
       x + 24,
       y + 58,
-      `Node-map · ${balance.nodeMap.columns} колонок · босс: ${boss?.name ?? definition.boss.cardId}`,
+      t('map.dungeonLine', {
+        columns: balance.nodeMap.columns,
+        boss: localizedCardName(definition.boss.cardId, boss?.name ?? definition.boss.cardId),
+      }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -365,8 +350,8 @@ export class MapScene extends Phaser.Scene {
       x + 24,
       y + 112,
       density === undefined
-        ? 'Плотность: по правилам данжа'
-        : `Плотность колонок: ${density.min}–${density.max} узлов`,
+        ? t('map.densityFixed')
+        : t('map.density', { min: density.min, max: density.max }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -378,7 +363,7 @@ export class MapScene extends Phaser.Scene {
       y: y + height - 48,
       width: 200,
       height: 48,
-      label: 'Начать забег',
+      label: t('map.startRun'),
       primary: true,
       onClick: () => this.begin(definition),
     })
@@ -402,7 +387,7 @@ export class MapScene extends Phaser.Scene {
     })
     this.run = run as GraphRun
     this.resolution = null
-    this.journal = [`Забег начался: ${definition.name}`]
+    this.journal = [t('map.runStarted', { name: t('dungeon.' + definition.id) })]
     audio.play('deploy')
     restartScene(this)
   }
@@ -417,8 +402,12 @@ export class MapScene extends Phaser.Scene {
     const column = run.graph.nodes.find((node) => node.id === current)?.column ?? 0
 
     this.buildHeader(
-      definition.name,
-      `Node-map · колонка ${column}/${balance.nodeMap.bossColumn} · узлов пройдено: ${run.visited.length}`,
+      t('dungeon.' + definition.id),
+      t('map.nodeLine', {
+        column,
+        bossColumn: balance.nodeMap.bossColumn,
+        visited: run.visited.length,
+      }),
     )
 
     this.buildMapArea(run)
@@ -553,7 +542,11 @@ export class MapScene extends Phaser.Scene {
         .text(
           point.x,
           point.y + NODE_RADIUS + 8,
-          `${NODE_LABELS[node.type]} · c${node.column}${isFailed ? ' · закрыт' : ''}`,
+          t('map.nodeTitle', {
+            label: t('map.node.' + node.type),
+            column: node.column,
+            failed: isFailed ? t('map.nodeFailed') : '',
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
@@ -584,7 +577,7 @@ export class MapScene extends Phaser.Scene {
     this.add.text(
       MAP_LEFT,
       MAP_BOTTOM + 6,
-      'Золотые узлы доступны · красный путь уже пройден · ✕ путь закрыт поражением',
+      t('map.legend'),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
@@ -627,7 +620,7 @@ export class MapScene extends Phaser.Scene {
       .setStrokeStyle(2, L.color.line)
 
     const textX = PANEL_X + L.margin
-    this.add.text(textX, 105, 'Отряд', {
+    this.add.text(textX, 105, t('map.squad'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -638,12 +631,12 @@ export class MapScene extends Phaser.Scene {
       const y = 142 + index * 46
       const alive = cardIsAlive(run.dungeon, card.cardId)
       const status = !alive
-        ? { label: 'Мёртв', color: L.color.danger }
+        ? { label: t('map.dead'), color: L.color.danger }
         : card.isBoss
-          ? { label: 'Босс', color: L.color.gold }
+          ? { label: t('map.boss'), color: L.color.gold }
           : ready.has(card.cardId)
-            ? { label: 'Готов', color: L.color.success }
-            : { label: 'Отдых', color: L.color.mute }
+            ? { label: t('map.ready'), color: L.color.success }
+            : { label: t('map.rest'), color: L.color.mute }
 
       this.add.text(textX, y, this.cardName(card.cardId), {
         fontFamily: L.family.sans,
@@ -663,30 +656,30 @@ export class MapScene extends Phaser.Scene {
     })
 
     const lootY = 142 + run.dungeon.cards.length * 46 + 20
-    this.add.text(textX, lootY, 'Добыча', {
+    this.add.text(textX, lootY, t('map.loot'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
-    this.add.text(textX, lootY + 32, `Золото: ${run.ledger.gold}`, {
+    this.add.text(textX, lootY + 32, t('map.gold', { gold: run.ledger.gold }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.gold),
     })
-    this.add.text(textX, lootY + 56, `Камни: ${run.ledger.stones} ◆`, {
+    this.add.text(textX, lootY + 56, t('map.stones', { stones: run.ledger.stones }), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.xp),
     })
 
     const journalY = lootY + 96
-    this.add.text(textX, journalY, 'Журнал', {
+    this.add.text(textX, journalY, t('map.journal'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
     })
     const journalLines =
-      this.journal.length === 0 ? ['Пока пусто'] : this.journal.slice(-7)
+      this.journal.length === 0 ? [t('map.journalEmpty')] : this.journal.slice(-7)
     this.add.text(textX, journalY + 32, journalLines.join('\n'), {
       fontFamily: L.family.sans,
       fontSize: L.font.tiny,
@@ -695,7 +688,7 @@ export class MapScene extends Phaser.Scene {
       wordWrap: { width: L.panelW - L.margin * 2, useAdvancedWrap: true },
     })
 
-    this.add.text(textX, journalY + 32 + 154, definition.name, {
+    this.add.text(textX, journalY + 32 + 154, t('dungeon.' + definition.id), {
       fontFamily: L.family.sans,
       fontSize: L.font.tiny,
       color: colorToCss(L.color.mute),
@@ -707,7 +700,9 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H - 80,
       width: L.panelW - L.margin * 2,
       height: 58,
-      label: evacuate ? 'Эвакуация' : 'Эвакуация после c9',
+      label: evacuate
+        ? t('map.evacuate')
+        : t('map.evacuateAfter', { column: balance.nodeMap.bossColumn }),
       enabled: evacuate,
       tone: evacuate ? L.color.warning : L.color.mute,
       fontSize: L.font.h2,
@@ -735,8 +730,8 @@ export class MapScene extends Phaser.Scene {
     if (eligible.length === 0) {
       this.fail(
         node.type === 'boss'
-          ? 'На босс-узле нет живой босс-карты'
-          : 'Нет живой карты для этого события',
+          ? t('map.noBossCard')
+          : t('map.noCard'),
       )
       return
     }
@@ -872,7 +867,7 @@ export class MapScene extends Phaser.Scene {
     this.contentPlaque(layer, VIEW.W / 2, 136, 980, 72)
 
     const headingText = this.add
-      .text(VIEW.W / 2, 112, `Ловушка · колонка c${node.column}`, {
+      .text(VIEW.W / 2, 112, t('map.trapTitle', { column: node.column }), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.warning),
@@ -882,7 +877,7 @@ export class MapScene extends Phaser.Scene {
     layer.add(headingText)
 
     const hintText = this.add
-      .text(VIEW.W / 2, 152, 'Выберите карту, которая проверит ловушку', {
+      .text(VIEW.W / 2, 152, t('map.trapHint'), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
@@ -924,7 +919,7 @@ export class MapScene extends Phaser.Scene {
         const chance = Math.round(trapChance(node, runCard) * 100)
         const damage = trapDamage(node, runCard)
         const chanceText = this.add
-          .text(x + CARD_W / 2, y + CARD_H + 12, `${chance}% получить ${damage} урона`, {
+          .text(x + CARD_W / 2, y + CARD_H + 12, t('map.trapOdds', { chance, damage }), {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
             color: colorToCss(L.color.warning),
@@ -940,7 +935,7 @@ export class MapScene extends Phaser.Scene {
       y: 930,
       width: 220,
       height: 48,
-      label: 'Назад',
+      label: t('map.back'),
       parent: layer,
       onClick: () => {
         this.clearOverlay()
@@ -983,18 +978,18 @@ export class MapScene extends Phaser.Scene {
     node: GraphNode,
     enemyName: string,
   ): void {
-    const title = this.add.text(L.margin, 28, `Враг — ${enemyName}`, {
+    const title = this.add.text(L.margin, 28, t('map.enemyTitle', { name: enemyName }), {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.gold),
     })
     this.shadow(title)
 
-    const bossMark = node.type === 'boss' ? 'Босс · ' : ''
+    const bossMark = node.type === 'boss' ? t('map.bossMark') : ''
     const subtitle = this.add.text(
       L.margin,
       76,
-      `Колонка c${node.column} · ${bossMark}Выберите карту для дуэли`,
+      t('map.duelSubtitle', { column: node.column, boss: bossMark }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -1061,7 +1056,11 @@ export class MapScene extends Phaser.Scene {
     const identity = this.add.text(
       innerX,
       infoY,
-      `${FACTION_LABELS[enemy.faction]} · ${CLASS_LABELS[enemy.cls]} · ур. ${enemy.level ?? 1}`,
+      t('map.identity', {
+        faction: factionName(enemy.faction),
+        cls: className(enemy.cls),
+        level: enemy.level ?? 1,
+      }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -1076,7 +1075,7 @@ export class MapScene extends Phaser.Scene {
     const stats = this.add.text(
       innerX,
       infoY + 24,
-      `Урон ${damage} · HP ${enemy.hp} · Скорость ${combatSpeed(enemy)}`,
+      t('map.stats', { damage, hp: enemy.hp, speed: combatSpeed(enemy) }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -1090,17 +1089,17 @@ export class MapScene extends Phaser.Scene {
     const matrixY = infoY + 56
     if (neutral) {
       layer.add(
-        this.add.text(innerX, matrixY, 'Матрица: нейтрален', {
+        this.add.text(innerX, matrixY, t('map.matrixNeutral'), {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
           color: colorToCss(L.color.mute),
         }),
       )
     } else {
-      const strong = hints.strong.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
-      const weak = hints.weak.map((entry) => CLASS_LABELS[entry]).join(', ') || '—'
+      const strong = hints.strong.map((entry) => className(entry)).join(', ') || '—'
+      const weak = hints.weak.map((entry) => className(entry)).join(', ') || '—'
       layer.add(
-        this.add.text(innerX, matrixY, `атакует сильнее: ${strong}`, {
+        this.add.text(innerX, matrixY, t('map.matrixStrong', { strong }), {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
           color: colorToCss(L.color.matrixStrong),
@@ -1110,7 +1109,7 @@ export class MapScene extends Phaser.Scene {
         this.add.text(
           innerX,
           matrixY + 20,
-          `получает больше урона от: ${weak}`,
+          t('map.matrixWeak', { weak }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
@@ -1133,7 +1132,7 @@ export class MapScene extends Phaser.Scene {
       this.add.text(
         innerX + 12,
         badgeY + 8,
-        traitActive ? 'Трейт врага · активен' : 'Трейт врага · неактивен',
+        traitActive ? t('map.traitActive') : t('map.traitInactive'),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -1145,7 +1144,11 @@ export class MapScene extends Phaser.Scene {
       this.add.text(
         innerX + 12,
         badgeY + 28,
-        `${FACTION_LABELS[enemy.faction]} · ${TRAIT_TITLES[enemy.faction]} (${TRAIT_TYPES[enemy.faction]})`,
+        t('map.traitLine', {
+          faction: factionName(enemy.faction),
+          trait: traitName(TRAIT_TYPES[enemy.faction]),
+          type: TRAIT_TYPES[enemy.faction],
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
@@ -1156,7 +1159,7 @@ export class MapScene extends Phaser.Scene {
 
     const previewY = badgeY + badgeH + 24
     layer.add(
-      this.add.text(innerX, previewY, 'Превью боя', {
+      this.add.text(innerX, previewY, t('map.previewTitle'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -1183,7 +1186,7 @@ export class MapScene extends Phaser.Scene {
     const hint = this.add.text(
       innerX,
       previewY + 118,
-      'Наведите на карту — превью обновится без клика',
+      t('map.previewHint'),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
@@ -1198,14 +1201,14 @@ export class MapScene extends Phaser.Scene {
         ? run.dungeon.cards.find((entry) => entry.cardId === cardId)
         : undefined
       if (!player || !cardId) {
-        selected.setText('Карта для дуэли не выбрана')
+        selected.setText(t('map.previewNone'))
         initiative.setText('')
         matchup.setText('')
         return
       }
 
       const playerName = this.cardName(cardId)
-      selected.setText(`Карта: ${playerName} · ур. ${player.level ?? 1}`)
+      selected.setText(t('map.previewCard', { name: playerName, level: player.level ?? 1 }))
 
       const playerSpeed = combatSpeed(player)
       const enemySpeed = combatSpeed(enemy)
@@ -1221,13 +1224,16 @@ export class MapScene extends Phaser.Scene {
           : 'enemy'
       const firstName = first === 'player' ? playerName : enemyName
       initiative.setText(
-        `Первый удар: ${firstName} (скорость ${playerSpeed} vs ${enemySpeed})`,
+        t('map.previewFirst', { name: firstName, player: playerSpeed, enemy: enemySpeed }),
       )
 
       const playerMult = balance.matrix[player.cls][enemy.cls]
       const enemyMult = balance.matrix[enemy.cls][player.cls]
       matchup.setText(
-        `Ваш урон ×${formatMultiplier(playerMult)} · вражеский ×${formatMultiplier(enemyMult)}`,
+        t('map.previewDamage', {
+          player: formatMultiplier(playerMult),
+          enemy: formatMultiplier(enemyMult),
+        }),
       )
     }
   }
@@ -1333,14 +1339,14 @@ export class MapScene extends Phaser.Scene {
       const alive = cardIsAlive(run.dungeon, card.cardId)
       const isEligible = eligible.has(card.cardId)
       const status = !alive
-        ? { label: 'Мёртв', color: L.color.danger }
+        ? { label: t('map.dead'), color: L.color.danger }
         : isEligible
-          ? { label: 'Готов', color: L.color.success }
+          ? { label: t('map.ready'), color: L.color.success }
           : node.type === 'boss'
-            ? { label: 'Не босс', color: L.color.mute }
+            ? { label: t('map.notBoss'), color: L.color.mute }
             : card.isBoss
-              ? { label: 'Босс', color: L.color.gold }
-              : { label: 'Отдых', color: L.color.mute }
+              ? { label: t('map.boss'), color: L.color.gold }
+              : { label: t('map.rest'), color: L.color.mute }
 
       if (isEligible) {
         const ring = this.add.graphics()
@@ -1387,7 +1393,7 @@ export class MapScene extends Phaser.Scene {
       const hint = this.add.text(
         L.margin,
         VIEW.H - 58,
-        'Прокрутка: колесо мыши или перетаскивание',
+        t('map.scrollHint'),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
@@ -1403,7 +1409,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H - 52,
       width: 220,
       height: 52,
-      label: 'Назад',
+      label: t('map.back'),
       parent: layer,
       onClick: () => {
         this.clearOverlay()
@@ -1504,7 +1510,7 @@ export class MapScene extends Phaser.Scene {
     const reward = openChest(run)
     audio.play('chest')
     this.journal.push(
-      `Сундук c${node.column}: +${reward.gold} золота, +${reward.stones} камень`,
+      t('map.chestJournal', { column: node.column, gold: reward.gold, stones: reward.stones }),
     )
     this.showChestResult(node, reward)
   }
@@ -1518,7 +1524,7 @@ export class MapScene extends Phaser.Scene {
     this.contentPlaque(layer, VIEW.W / 2, VIEW.H / 2 - 70, 640, 190)
 
     const title = this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 120, `⌂ Сундук открыт · c${node.column}`, {
+      .text(VIEW.W / 2, VIEW.H / 2 - 120, t('map.chestTitle', { column: node.column }), {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(L.color.gold),
@@ -1528,7 +1534,7 @@ export class MapScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 58,
-        `+${reward.gold} золота · +${reward.stones} камень`,
+        t('map.chestLoot', { gold: reward.gold, stones: reward.stones }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
@@ -1537,7 +1543,7 @@ export class MapScene extends Phaser.Scene {
       )
       .setOrigin(0.5)
     const hint = this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 16, 'Добыча добавлена в забег', {
+      .text(VIEW.W / 2, VIEW.H / 2 - 16, t('map.chestAdded'), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
@@ -1553,7 +1559,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 74,
       width: 260,
       height: 58,
-      label: 'Дальше',
+      label: t('map.next'),
       primary: true,
       parent: layer,
       onClick: () => this.advanceOrFail(node),
@@ -1569,7 +1575,7 @@ export class MapScene extends Phaser.Scene {
     )
     layer.add(
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 110, `⎋ Выход · c${node.column}`, {
+        .text(VIEW.W / 2, VIEW.H / 2 - 110, t('map.exitTitle', { column: node.column }), {
           fontFamily: L.family.serif,
           fontSize: L.font.title,
           color: colorToCss(L.color.success),
@@ -1581,7 +1587,7 @@ export class MapScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 46,
-          'Эвакуироваться и сохранить добычу забега?',
+          t('map.exitQuestion'),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
@@ -1596,7 +1602,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 60,
       width: 260,
       height: 58,
-      label: 'Эвакуация',
+      label: t('map.exitEvacuate'),
       primary: true,
       parent: layer,
       onClick: () => this.finish('evacuated'),
@@ -1606,7 +1612,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 60,
       width: 260,
       height: 58,
-      label: 'Остаться',
+      label: t('map.stay'),
       parent: layer,
       onClick: () => {
         this.clearOverlay()
@@ -1638,7 +1644,7 @@ export class MapScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 176,
-        result.hit ? 'Ловушка сработала' : 'Ловушка не сработала',
+        result.hit ? t('map.trapFired') : t('map.trapNotFired'),
         {
           fontFamily: L.family.serif,
           fontSize: L.font.title,
@@ -1650,7 +1656,11 @@ export class MapScene extends Phaser.Scene {
       .text(
         VIEW.W / 2,
         VIEW.H / 2 - 110,
-        `Колонка c${node.column} · ${Math.round(result.chance * 100)}% получить ${result.damage} урона`,
+        t('map.trapResultLine', {
+          column: node.column,
+          chance: Math.round(result.chance * 100),
+          damage: result.damage,
+        }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
@@ -1663,8 +1673,12 @@ export class MapScene extends Phaser.Scene {
         VIEW.W / 2,
         VIEW.H / 2 - 58,
         result.hit
-          ? `${this.cardName(result.cardId)}: −${result.damage} HP · осталось ${result.hpAfter}`
-          : `${this.cardName(result.cardId)}: увернулась`,
+          ? t('map.trapResultHit', {
+              name: this.cardName(result.cardId),
+              damage: result.damage,
+              hp: result.hpAfter,
+            })
+          : t('map.trapResultEvade', { name: this.cardName(result.cardId) }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
@@ -1679,7 +1693,7 @@ export class MapScene extends Phaser.Scene {
 
     if (result.died) {
       const died = this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 10, `${this.cardName(result.cardId)} погибла`, {
+        .text(VIEW.W / 2, VIEW.H / 2 - 10, t('map.trapResultDied', { name: this.cardName(result.cardId) }), {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
           color: colorToCss(L.color.danger),
@@ -1691,8 +1705,16 @@ export class MapScene extends Phaser.Scene {
 
     this.journal.push(
       result.hit
-        ? `Ловушка c${node.column}: ${this.cardName(result.cardId)} −${result.damage} HP${result.died ? ' (погибла)' : ''}`
-        : `Ловушка c${node.column}: ${this.cardName(result.cardId)} увернулась`,
+        ? t('map.trapJournalHit', {
+            column: node.column,
+            name: this.cardName(result.cardId),
+            damage: result.damage,
+            died: result.died ? t('map.trapJournalDied') : '',
+          })
+        : t('map.trapJournalEvade', {
+            column: node.column,
+            name: this.cardName(result.cardId),
+          }),
     )
 
     addOutlineButton(this, {
@@ -1700,7 +1722,7 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 120,
       width: 260,
       height: 58,
-      label: result.died ? 'К другим путям' : 'Дальше',
+      label: result.died ? t('map.trapToOtherPaths') : t('map.next'),
       primary: true,
       parent: layer,
       onClick: () => {
@@ -1721,7 +1743,7 @@ export class MapScene extends Phaser.Scene {
     const enemyCard = this.cards.find((card) => card.id === prepared.enemy.cardId)
     this.playDuel(prepared, node, {
       player: this.cardName(cardId),
-      enemy: enemyCard?.name ?? prepared.enemy.cardId,
+      enemy: localizedCardName(prepared.enemy.cardId, enemyCard?.name ?? prepared.enemy.cardId),
     })
   }
 
@@ -1743,7 +1765,9 @@ export class MapScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           158,
-          node.type === 'boss' ? `Босс · c${node.column}` : `Дуэль · c${node.column}`,
+          node.type === 'boss'
+            ? t('map.bossTitle', { column: node.column })
+            : t('map.duelTitle', { column: node.column }),
           {
             fontFamily: L.family.serif,
             fontSize: L.font.title,
@@ -1832,7 +1856,7 @@ export class MapScene extends Phaser.Scene {
         .setStrokeStyle(2, L.color.line),
     )
     layer.add(
-      this.add.text(VIEW.W / 2 - 580, 742, 'Журнал боя', {
+      this.add.text(VIEW.W / 2 - 580, 742, t('map.battleLog'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -1852,13 +1876,13 @@ export class MapScene extends Phaser.Scene {
       y: 158,
       width: 220,
       height: 48,
-      label: 'Скорость: 1x',
+      label: t('map.speedLabel', { speed: 1 }),
       parent: layer,
       onClick: () => {
         const runner = this.duel?.runner
         if (!runner) return
         runner.setSpeed(otherSpeed(runner.currentSpeed))
-        speedButton.setLabel(`Скорость: ${runner.currentSpeed}x`)
+        speedButton.setLabel(t('map.speedLabel', { speed: runner.currentSpeed }))
       },
     })
 
@@ -1940,7 +1964,7 @@ export class MapScene extends Phaser.Scene {
     )
     layer.add(
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 286, win ? 'Победа' : 'Поражение', {
+        .text(VIEW.W / 2, VIEW.H / 2 - 286, win ? t('map.win') : t('map.lose'), {
           fontFamily: L.family.serif,
           fontSize: L.font.title,
           color: colorToCss(win ? L.color.success : L.color.danger),
@@ -1968,7 +1992,11 @@ export class MapScene extends Phaser.Scene {
           .text(
             VIEW.W / 2,
             VIEW.H / 2 - 196,
-            `Тиков: ${summary.ticks} · удары: ${result.result.stats.hits} (+${xpFromHits(result.result.stats.hits)} XP)`,
+            t('map.ticksHit', {
+              ticks: summary.ticks,
+              hits: result.result.stats.hits,
+              xp: xpFromHits(result.result.stats.hits),
+            }),
             {
               fontFamily: L.family.sans,
               fontSize: L.font.small,
@@ -1984,7 +2012,12 @@ export class MapScene extends Phaser.Scene {
             .text(
               VIEW.W / 2,
               VIEW.H / 2 - 152 + index * 34,
-              `${row.name}: урон ${row.dealt} · эффект ${row.effective} · получено ${row.taken}`,
+              t('map.statsRow', {
+                name: row.name,
+                dealt: row.dealt,
+                effective: row.effective,
+                taken: row.taken,
+              }),
               {
                 fontFamily: L.family.sans,
                 fontSize: L.font.small,
@@ -1999,7 +2032,7 @@ export class MapScene extends Phaser.Scene {
     if (win) {
       layer.add(
         this.add
-          .text(VIEW.W / 2, VIEW.H / 2 + 26, `Золото: +${result.gold}`, {
+          .text(VIEW.W / 2, VIEW.H / 2 + 26, t('map.goldGain', { gold: result.gold }), {
             fontFamily: L.family.sans,
             fontSize: L.font.h2,
             color: colorToCss(L.color.gold),
@@ -2009,7 +2042,7 @@ export class MapScene extends Phaser.Scene {
       if (result.stones > 0) {
         layer.add(
           this.add
-            .text(VIEW.W / 2, VIEW.H / 2 + 56, `Камни: +${result.stones} ◆`, {
+            .text(VIEW.W / 2, VIEW.H / 2 + 56, t('map.stonesGain', { stones: result.stones }), {
               fontFamily: L.family.sans,
               fontSize: L.font.small,
               color: colorToCss(L.color.xp),
@@ -2020,8 +2053,8 @@ export class MapScene extends Phaser.Scene {
 
       this.journal.push(
         result.nodeId === 'n10-boss'
-          ? `Босс повержен: +${result.gold} золота, +${result.stones} камень`
-          : `Победа c${duel.node.column}: +${result.gold} золота`,
+          ? t('map.bossDefeatedLoot', { gold: result.gold, stones: result.stones })
+          : t('map.winLoot', { column: duel.node.column, gold: result.gold }),
       )
     } else {
       layer.add(
@@ -2029,7 +2062,7 @@ export class MapScene extends Phaser.Scene {
           .text(
             VIEW.W / 2,
             VIEW.H / 2 + 26,
-            `${duel.names.player} выбывает из забега`,
+            t('map.cardOut', { name: duel.names.player }),
             {
               fontFamily: L.family.sans,
               fontSize: L.font.body,
@@ -2038,7 +2071,9 @@ export class MapScene extends Phaser.Scene {
           )
           .setOrigin(0.5),
       )
-      this.journal.push(`Поражение c${duel.node.column}: ${duel.names.player} погибает`)
+      this.journal.push(
+        t('map.journalLoss', { column: duel.node.column, name: duel.names.player }),
+      )
     }
 
     const bossWin = win && duel.node.type === 'boss'
@@ -2057,7 +2092,9 @@ export class MapScene extends Phaser.Scene {
           .text(
             VIEW.W / 2,
             VIEW.H / 2 + 104,
-            `${ARTIFACT_GLYPHS[bossDrop]} Артефакт: ${ARTIFACT_LABELS[bossDrop]}`,
+            `${ARTIFACT_GLYPHS[bossDrop]} ${t('common.artifact', {
+              name: t('artifact.' + bossDrop),
+            })}`,
             {
               fontFamily: L.family.sans,
               fontSize: L.font.body,
@@ -2071,7 +2108,7 @@ export class MapScene extends Phaser.Scene {
           .text(
             VIEW.W / 2,
             VIEW.H / 2 + 132,
-            alreadyOwned ? 'Уже в коллекции' : 'Добавлен в коллекцию',
+            alreadyOwned ? t('common.alreadyOwned') : t('common.addedToCollection'),
             {
               fontFamily: L.family.sans,
               fontSize: L.font.small,
@@ -2087,7 +2124,11 @@ export class MapScene extends Phaser.Scene {
       y: VIEW.H / 2 + 236,
       width: 280,
       height: 58,
-      label: bossWin ? 'Завершить забег' : win ? 'Дальше' : 'К другим путям',
+      label: bossWin
+        ? t('map.finishRun')
+        : win
+          ? t('map.next')
+          : t('map.toOtherPaths'),
       primary: true,
       parent: layer,
       onClick: () => {
@@ -2099,7 +2140,7 @@ export class MapScene extends Phaser.Scene {
         }
         if (!win) {
           if (duel.node.type === 'boss') {
-            this.journal.push('Поражение на боссе — забег провален')
+            this.journal.push(t('map.journalBossLoss'))
             this.finish('failed')
             return
           }
@@ -2116,17 +2157,17 @@ export class MapScene extends Phaser.Scene {
     if (!run) return
 
     markNodeFailed(run, node.id)
-    this.journal.push('Поражение: путь закрыт, выбери другой')
+    this.journal.push(t('map.journalPathClosed'))
 
     if (availableNodeIds(run).length === 0) {
-      this.journal.push('Путей не осталось — забег провален')
+      this.journal.push(t('map.journalNoPaths'))
       wipeGraphSquad(run)
       this.finish('failed')
       return
     }
 
     if (!run.dungeon.cards.some((card) => cardIsAlive(run.dungeon, card.cardId))) {
-      this.journal.push('Все карты отряда погибли — забег провален')
+      this.journal.push(t('map.journalAllDead'))
       this.finish('failed')
       return
     }
@@ -2201,7 +2242,7 @@ export class MapScene extends Phaser.Scene {
 
     if (resolution.outcome === 'failed') {
       this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 208, 'Добыча потеряна', {
+        .text(VIEW.W / 2, VIEW.H / 2 - 208, t('map.lootLost'), {
           fontFamily: L.family.sans,
           fontSize: L.font.h2,
           color: colorToCss(L.color.danger),
@@ -2212,7 +2253,10 @@ export class MapScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 226,
-          `Золото: ${resolution.gold > 0 ? '+' : ''}${resolution.gold}`,
+          t('map.goldDelta', {
+            sign: resolution.gold > 0 ? '+' : '',
+            gold: resolution.gold,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.h2,
@@ -2224,7 +2268,10 @@ export class MapScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 190,
-          `Камни: ${resolution.stones > 0 ? '+' : ''}${resolution.stones} ◆`,
+          t('map.stonesDelta', {
+            sign: resolution.stones > 0 ? '+' : '',
+            stones: resolution.stones,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.h2,
@@ -2235,7 +2282,7 @@ export class MapScene extends Phaser.Scene {
     }
 
     this.add
-      .text(VIEW.W / 2, VIEW.H / 2 - 136, 'Опыт отряда', {
+      .text(VIEW.W / 2, VIEW.H / 2 - 136, t('map.xpTitle'), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.ink),
@@ -2254,7 +2301,13 @@ export class MapScene extends Phaser.Scene {
         .text(
           VIEW.W / 2,
           VIEW.H / 2 - 96 + index * 32,
-          `${this.cardName(delta.cardId)}: +${delta.hitXp} за удары · +${delta.outcomeBonus} бонус = ${sign}${delta.delta} XP`,
+          t('map.xpLine', {
+            name: this.cardName(delta.cardId),
+            hitXp: delta.hitXp,
+            bonus: delta.outcomeBonus,
+            sign,
+            delta: delta.delta,
+          }),
           {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
@@ -2332,7 +2385,7 @@ export class MapScene extends Phaser.Scene {
 
     return {
       id: cardId,
-      name: definition?.name ?? baseId,
+      name: localizedCardName(baseId, definition?.name ?? baseId),
       faction: card?.faction ?? 'light',
       cls: (card?.cls ?? 'warrior') as CombatClass,
       level: owned?.level ?? 1,
@@ -2352,10 +2405,10 @@ export class MapScene extends Phaser.Scene {
 
   private cardName(cardId: string): string {
     const direct = this.cards.find((card) => card.id === cardId)
-    if (direct) return direct.name
+    if (direct) return localizedCardName(direct.id, direct.name)
 
     const base = this.cards.find((card) => card.id === baseCardId(cardId))
-    return base?.name ?? cardId
+    return localizedCardName(baseCardId(cardId), base?.name ?? cardId)
   }
 }
 

@@ -4,6 +4,7 @@ import type { MetaState } from '../engine/meta.ts'
 import { audio } from './audio.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
+import { t } from '../i18n.ts'
 import { addGoalTracker } from './goalTracker.ts'
 import { markOverlay, revealNewChildren } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
@@ -41,7 +42,7 @@ export function addCampaignVictoryOverlay(
     .setStrokeStyle(L.panel.strongStrokeWidth, L.color.gold)
 
   scene.add
-    .text(VIEW.W / 2, VIEW.H / 2 - 300, 'Кампания пройдена', {
+    .text(VIEW.W / 2, VIEW.H / 2 - 300, t('campaign.title'), {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.gold),
@@ -51,7 +52,7 @@ export function addCampaignVictoryOverlay(
     .text(
       VIEW.W / 2,
       VIEW.H / 2 - 252,
-      `${collected} артефакта собраны · боссы всех данжей повержены`,
+      t('campaign.subtitle', { count: collected }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
@@ -67,7 +68,7 @@ export function addCampaignVictoryOverlay(
   })
 
   scene.add
-    .text(VIEW.W / 2, VIEW.H / 2 + 16, `Забегов: ${collected} · Боссов: ${collected}`, {
+    .text(VIEW.W / 2, VIEW.H / 2 + 16, t('campaign.runs', { runs: collected, bosses: collected }), {
       fontFamily: L.family.sans,
       fontSize: L.font.body,
       color: colorToCss(L.color.ink),
@@ -79,7 +80,7 @@ export function addCampaignVictoryOverlay(
       .text(
         VIEW.W / 2,
         VIEW.H / 2 + 52,
-        `Золото: +${stats.gold ?? 0} · Камни: +${stats.stones ?? 0} ◆`,
+        t('campaign.loot', { gold: stats.gold ?? 0, stones: stats.stones ?? 0 }),
         {
           fontFamily: L.family.sans,
           fontSize: L.font.body,
@@ -90,19 +91,19 @@ export function addCampaignVictoryOverlay(
   }
 
   scene.add
-    .text(VIEW.W / 2, VIEW.H / 2 + 96, 'Можно продолжать забеги — цель уже выполнена.', {
+    .text(VIEW.W / 2, VIEW.H / 2 + 96, t('campaign.continue'), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.mute),
     })
     .setOrigin(0.5)
 
-  addOverlayButton(scene, VIEW.W / 2 - 150, VIEW.H / 2 + 260, 'В меню', true, actions.menu)
+  addOverlayButton(scene, VIEW.W / 2 - 150, VIEW.H / 2 + 260, t('campaign.menu'), true, actions.menu)
   addOverlayButton(
     scene,
     VIEW.W / 2 + 150,
     VIEW.H / 2 + 260,
-    'В коллекцию',
+    t('campaign.collection'),
     false,
     actions.collection,
   )

@@ -1,18 +1,18 @@
 import type Phaser from 'phaser'
 import type { MetaStore } from '../engine/meta.ts'
+import { t } from '../i18n.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
-export const AUTOSAVE_LABEL = 'сохранено'
 const SAVED_LABEL_MS = 1400
 
-/** Shows a small "сохранено" text whenever this store writes the save slot. */
+/** Shows a small localized "saved" text whenever this store writes the save slot. */
 export function attachAutosaveIndicator(
   scene: Phaser.Scene,
   store: MetaStore,
 ): Phaser.GameObjects.Text {
   const text = scene.add
-    .text(VIEW.W - L.margin, VIEW.H - L.margin, AUTOSAVE_LABEL, {
+    .text(VIEW.W - L.margin, VIEW.H - L.margin, t('autosave.saved'), {
       fontFamily: L.family.sans,
       fontSize: L.font.tiny,
       color: colorToCss(L.color.success),

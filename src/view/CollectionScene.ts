@@ -10,6 +10,7 @@ import {
 } from '../engine/progression.ts'
 import { bannerFactions } from '../engine/squad.ts'
 import type { Card } from '../engine/types.ts'
+import { cardName, className, factionName, t } from '../i18n.ts'
 import { CardView, drawFactionIcon, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import {
@@ -29,9 +30,7 @@ import { addSceneNav } from './navBar.ts'
 import { addGoalTracker } from './goalTracker.ts'
 import {
   CLASS_GLYPHS,
-  CLASS_LABELS,
   FACTION_COLORS,
-  FACTION_LABELS,
   colorToCss,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
@@ -92,14 +91,14 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   private buildHeader(): void {
-    this.add.text(L.margin, 28, 'Коллекция', {
+    this.add.text(L.margin, 28, t('collection.title'), {
       fontFamily: L.family.serif,
       fontSize: L.font.title,
       color: colorToCss(L.color.ink),
       shadow: TEXT_SHADOW,
     })
 
-    this.add.text(L.margin, 70, 'Улучшение карт за камни · XP открывает порог', {
+    this.add.text(L.margin, 70, t('collection.subtitle'), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.dim),
@@ -110,7 +109,7 @@ export class CollectionScene extends Phaser.Scene {
 
     const right = PANEL_X - L.margin
     this.add
-      .text(right, 28, `Золото: ${this.store.state.gold}`, {
+      .text(right, 28, t('common.gold', { gold: this.store.state.gold }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.gold),
@@ -118,7 +117,7 @@ export class CollectionScene extends Phaser.Scene {
       })
       .setOrigin(1, 0)
     this.add
-      .text(right, 58, `Камни: ${this.store.state.stones} ◆`, {
+      .text(right, 58, t('common.stones', { stones: this.store.state.stones }), {
         fontFamily: L.family.sans,
         fontSize: L.font.body,
         color: colorToCss(L.color.xp),
@@ -127,7 +126,7 @@ export class CollectionScene extends Phaser.Scene {
       .setOrigin(1, 0)
 
     if (this.store.warning) {
-      this.add.text(L.margin, 98, this.store.warning, {
+      this.add.text(L.margin, 98, t('meta.incompatibleSave'), {
         fontFamily: L.family.sans,
         fontSize: L.font.tiny,
         color: colorToCss(L.color.warning),
@@ -159,7 +158,7 @@ export class CollectionScene extends Phaser.Scene {
     rows.forEach((row, rowIndex) => {
       const y = this.geometry.gridTop + rowIndex * this.geometry.rowStep
       const label = this.add
-        .text(this.geometry.labelX, y + this.geometry.cardHeight / 2, FACTION_LABELS[row.faction], {
+        .text(this.geometry.labelX, y + this.geometry.cardHeight / 2, factionName(row.faction), {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
           color: colorToCss(FACTION_COLORS[row.faction]),
@@ -233,7 +232,7 @@ export class CollectionScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
     const caption = this.add
-      .text(x + width / 2, y + height / 2 + 26, 'Пусто', {
+      .text(x + width / 2, y + height / 2 + 26, t('common.empty'), {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
@@ -378,7 +377,7 @@ export class CollectionScene extends Phaser.Scene {
 
     return {
       id: card.id,
-      name: owned ? card.name : 'Закрытый босс',
+      name: owned ? cardName(card.id, card.name) : t('collection.closedBossName'),
       faction: card.faction,
       cls: card.cls,
       level: owned?.level ?? 1,
@@ -399,7 +398,7 @@ export class CollectionScene extends Phaser.Scene {
     const stats = card.levels[level - 1] ?? card.levels[0]
     return {
       id: `${card.id}#${level}`,
-      name: card.name,
+      name: cardName(card.id, card.name),
       faction: card.faction,
       cls: card.cls,
       level,
@@ -458,7 +457,7 @@ export class CollectionScene extends Phaser.Scene {
     const progress = xpProgress(owned, this.cards)
     const check = checkLevelUp(this.store.state, owned.cardId, this.cards)
 
-    this.add.text(PANEL_X + L.margin, 116, card.name, {
+    this.add.text(PANEL_X + L.margin, 116, cardName(card.id, card.name), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.gold),
@@ -466,7 +465,11 @@ export class CollectionScene extends Phaser.Scene {
     this.add.text(
       PANEL_X + L.margin,
       150,
-      `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]} · ур. ${owned.level}`,
+      t('common.factionLine', {
+        faction: factionName(card.faction),
+        cls: className(card.cls),
+        level: owned.level,
+      }),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -475,8 +478,8 @@ export class CollectionScene extends Phaser.Scene {
     )
 
     const xpLabel = progress.atMaxLevel
-      ? `XP ${progress.xp} · максимум`
-      : `XP ${progress.xp} / ${progress.requiredXp}`
+      ? t('collection.xpMax', { xp: progress.xp })
+      : t('collection.xpProgress', { xp: progress.xp, xpMax: progress.requiredXp })
     this.add.text(PANEL_X + L.margin, 178, xpLabel, {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
@@ -504,7 +507,7 @@ export class CollectionScene extends Phaser.Scene {
       onClick: () => this.applyLevelUp(owned.cardId),
     })
 
-    this.add.text(PANEL_X + L.margin, 300, 'Эволюция', {
+    this.add.text(PANEL_X + L.margin, 300, t('collection.evolution'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -519,7 +522,7 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   private buildLockedInspector(card: Card): void {
-    this.add.text(PANEL_X + L.margin, 116, 'Закрытый босс', {
+    this.add.text(PANEL_X + L.margin, 116, t('collection.closedBoss'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.dim),
@@ -527,19 +530,19 @@ export class CollectionScene extends Phaser.Scene {
     this.add.text(
       PANEL_X + L.margin,
       150,
-      `${FACTION_LABELS[card.faction]} · ${CLASS_LABELS[card.cls]}`,
+      `${factionName(card.faction)} · ${className(card.cls)}`,
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
         color: colorToCss(L.color.dim),
       },
     )
-    this.add.text(PANEL_X + L.margin, 196, 'Цепи не сняты', {
+    this.add.text(PANEL_X + L.margin, 196, t('collection.chains'), {
       fontFamily: L.family.sans,
       fontSize: L.font.body,
       color: colorToCss(L.color.warning),
     })
-    this.add.text(PANEL_X + L.margin, 232, 'Босс откроется при прокачке фракции.', {
+    this.add.text(PANEL_X + L.margin, 232, t('collection.closedBossHint'), {
       fontFamily: L.family.sans,
       fontSize: L.font.small,
       color: colorToCss(L.color.mute),
@@ -556,7 +559,7 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   private buildBanner(top: number): void {
-    this.add.text(PANEL_X + L.margin, top, 'Знамя отряда', {
+    this.add.text(PANEL_X + L.margin, top, t('collection.banner'), {
       fontFamily: L.family.serif,
       fontSize: L.font.h2,
       color: colorToCss(L.color.ink),
@@ -567,8 +570,8 @@ export class CollectionScene extends Phaser.Scene {
       PANEL_X + L.margin,
       top + 30,
       factions.length > 0
-        ? 'Баннеры боссов отряда активны'
-        : 'Босс в отряде активирует знамя',
+        ? t('collection.bannersActive')
+        : t('collection.bannerHint'),
       {
         fontFamily: L.family.sans,
         fontSize: L.font.small,
@@ -598,11 +601,11 @@ export class CollectionScene extends Phaser.Scene {
   }
 
   private levelUpLabel(check: LevelUpCheck): string {
-    if (check.ok) return `Улучшить · ${check.cost} ◆`
-    if (check.reason === 'max-level') return 'Максимальный уровень'
-    if (check.reason === 'not-enough-xp') return `Мало XP · ${check.xp} / ${check.requiredXp}`
-    if (check.reason === 'not-enough-stones') return `Нужно ${check.cost} ◆`
-    return 'Недоступно'
+    if (check.ok) return t('collection.upgrade', { cost: check.cost })
+    if (check.reason === 'max-level') return t('collection.maxLevel')
+    if (check.reason === 'not-enough-xp') return t('collection.lowXp', { xp: check.xp, required: check.requiredXp })
+    if (check.reason === 'not-enough-stones') return t('collection.needStones', { cost: check.cost })
+    return t('collection.unavailable')
   }
 
   private applyLevelUp(cardId: string): void {

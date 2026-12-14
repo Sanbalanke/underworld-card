@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 import { addAudioToggle } from './audioToggle.ts'
+import { addLocaleToggle } from './localeToggle.ts'
 import { L } from './layout.ts'
 import { MAIN_NAV, type SceneKey } from './routing.ts'
 import { startScene } from './transitions.ts'
@@ -23,6 +24,7 @@ export function addSceneNav(
   startX = NAV_START_X,
 ): void {
   addAudioToggle(scene)
+  addLocaleToggle(scene)
 
   MAIN_NAV.forEach((item, index) => {
     const active = item.scene === current
