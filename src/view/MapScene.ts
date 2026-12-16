@@ -864,7 +864,6 @@ export class MapScene extends Phaser.Scene {
 
     const layer = this.overlayLayer(true)
     this.eventPlaque(layer, 1520, 880, L.color.warning, 'event-trap')
-    this.contentPlaque(layer, VIEW.W / 2, 136, 980, 72)
 
     const headingText = this.add
       .text(VIEW.W / 2, 112, t('map.trapTitle', { column: node.column }), {
@@ -1520,8 +1519,19 @@ export class MapScene extends Phaser.Scene {
     reward: { gold: number; stones: number },
   ): void {
     const layer = this.overlayLayer(true)
-    this.eventPlaque(layer, 760, 420, L.color.gold, 'event-chest')
-    this.contentPlaque(layer, VIEW.W / 2, VIEW.H / 2 - 70, 640, 190)
+    // UI-05: the chest frame is 30% larger on both axes. Content lives in one
+    // 1.3x container anchored to the canvas centre, so text and the button grow
+    // and re-space with the frame instead of floating over a fixed backdrop.
+    const scale = 1.3
+    this.eventPlaque(layer, 760 * scale, 420 * scale, L.color.gold, 'event-chest')
+
+    const content = this.add
+      .container(
+        (VIEW.W / 2) * (1 - scale),
+        (VIEW.H / 2) * (1 - scale),
+      )
+      .setScale(scale)
+    layer.add(content)
 
     const title = this.add
       .text(VIEW.W / 2, VIEW.H / 2 - 120, t('map.chestTitle', { column: node.column }), {
@@ -1552,7 +1562,8 @@ export class MapScene extends Phaser.Scene {
     this.shadow(title)
     this.shadow(rewardText)
     this.shadow(hint)
-    layer.add([title, rewardText, hint])
+    // No dark plaque: text sits directly on the chest art with its shadow.
+    content.add([title, rewardText, hint])
 
     addOutlineButton(this, {
       x: VIEW.W / 2,
@@ -1561,7 +1572,7 @@ export class MapScene extends Phaser.Scene {
       height: 58,
       label: t('map.next'),
       primary: true,
-      parent: layer,
+      parent: content,
       onClick: () => this.advanceOrFail(node),
     })
   }

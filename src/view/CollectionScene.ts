@@ -26,7 +26,7 @@ import {
   type CollectionGeometry,
 } from './collectionLayout.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
-import { addSceneNav } from './navBar.ts'
+import { NAV_RAISED_DEPTH, NAV_START_X, addSceneNav } from './navBar.ts'
 import { addGoalTracker } from './goalTracker.ts'
 import {
   CLASS_GLYPHS,
@@ -105,7 +105,8 @@ export class CollectionScene extends Phaser.Scene {
       shadow: TEXT_SHADOW,
     })
 
-    addSceneNav(this, SCENES.collection)
+    // The card list scrolls under the header; the tabs must stay on top of it.
+    addSceneNav(this, SCENES.collection, 38, NAV_START_X, NAV_RAISED_DEPTH)
 
     const right = PANEL_X - L.margin
     this.add
@@ -154,6 +155,22 @@ export class CollectionScene extends Phaser.Scene {
         this.geometry.viewportHeight,
       ),
     })
+
+    // The filter mask clips rendering but not input hit areas. Without this
+    // shield a scrolled card keeps an invisible hit area under the header and
+    // steals hover/click from the nav pills. Nav sits above it
+    // (NAV_RAISED_DEPTH), cards below; the shield keeps the default cursor.
+    this.add
+      .rectangle(
+        PANEL_X / 2,
+        this.geometry.viewportTop / 2,
+        PANEL_X,
+        this.geometry.viewportTop,
+        0x05030a,
+        0.001,
+      )
+      .setDepth(50)
+      .setInteractive()
 
     rows.forEach((row, rowIndex) => {
       const y = this.geometry.gridTop + rowIndex * this.geometry.rowStep

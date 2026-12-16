@@ -6,10 +6,16 @@ import { MAIN_NAV, type SceneKey } from './routing.ts'
 import { startScene } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 
-const NAV_START_X = L.margin + 200
+export const NAV_START_X = L.margin + 200
 const NAV_STEP = 160
 const NAV_WIDTH = 140
 const NAV_HEIGHT = 40
+/**
+ * Raised only on screens whose scrolling content can creep under the header.
+ * Full-screen overlays there are built later, so this stays a per-scene opt-in
+ * rather than lifting the tabs above modal scrims everywhere.
+ */
+export const NAV_RAISED_DEPTH = 60
 
 /**
  * Shared top tabs in one fixed order on every scene. `startX` is the left edge
@@ -22,13 +28,14 @@ export function addSceneNav(
   current: SceneKey,
   y = 38,
   startX = NAV_START_X,
+  depth = 0,
 ): void {
   addAudioToggle(scene)
   addLocaleToggle(scene)
 
   MAIN_NAV.forEach((item, index) => {
     const active = item.scene === current
-    addOutlineButton(scene, {
+    const button = addOutlineButton(scene, {
       x: startX + NAV_WIDTH / 2 + index * NAV_STEP,
       y,
       width: NAV_WIDTH,
@@ -42,5 +49,6 @@ export function addSceneNav(
       hoverSound: true,
       onClick: () => startScene(scene, item.scene),
     })
+    button.container.setDepth(depth)
   })
 }
