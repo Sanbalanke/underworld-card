@@ -195,6 +195,41 @@ export interface NodeMapConfig {
   density: NodeMapDensity[]
 }
 
+/** Intent & Break dice combat configuration (CBT-01). */
+export interface DiceSplitWeights {
+  attackOnly: number
+  attackTwo: number
+  defenseTwo: number
+  defenseOnly: number
+}
+
+export interface DiceConfig {
+  diceCount: number
+  dieSides: number
+  maxStamina: number
+  cost: {
+    fast: number
+    power: number
+    parry: number
+    dodge: number
+    ability: number
+    recovery: number
+    peek: number
+    reroll: number
+  }
+  recoveryGain: number[]
+  breakThreshold: number
+  attackPenaltyMultiplier: number
+  doubleHitMultiplier: number
+  enemySplitWeights: DiceSplitWeights
+  /** Optional per-dungeon overrides keyed by dungeon id (balance.json). */
+  enemySplitWeightsByDungeon?: Record<string, DiceSplitWeights>
+  enemyLowHpRatio: number
+  enemyDefensiveShift: number
+  resolveStepMs: number
+  resultDelayMs: number
+}
+
 /** Campaign goal: one signature artifact per dungeon, all three to win. */
 export interface GoalConfig {
   dungeonArtifacts: Record<DungeonArtifactKey, string>
@@ -216,6 +251,7 @@ export interface Balance {
   starter: StarterConfig
   tournament: TournamentConfig
   dungeon: DungeonConfig
+  dice: DiceConfig
   nodeMap: NodeMapConfig
 }
 

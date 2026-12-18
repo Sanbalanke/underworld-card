@@ -1,12 +1,16 @@
 import { applyPostRound } from './artifacts.ts'
-import { balance } from './balance.ts'
+import { balance, type DiceSplitWeights } from './balance.ts'
 import {
   combatSpeed,
-  createCombat,
   type Combatant,
+  type CombatEvent,
   type CombatState,
   type Side,
 } from './combat.ts'
+import {
+  createDiceCombat,
+  type DiceCombatState,
+} from './diceCombat.ts'
 import {
   enemyTraitsFor,
   playerTraitsFor,
@@ -16,7 +20,7 @@ import {
 import { percentOf } from './percent.ts'
 import { mulberry32 } from './rng.ts'
 import {
-  applyCombatToStats,
+  applyDiceCombatToStats,
   createCardStats,
   mergeStats,
   type RunCard,
@@ -74,6 +78,8 @@ export interface GraphRunState {
   failedNodes: string[]
   ledger: RunLedger
   dungeonId?: string
+  /** In-progress dice duel, persisted so a reload resumes the same round. */
+  pendingDuel?: PreparedGraphDuel
 }
 
 export interface GraphGenerationOptions {
@@ -89,7 +95,7 @@ export interface PreparedGraphDuel {
   card: RunCard
   enemy: Combatant
   hpBefore: number
-  combat: CombatState
+  dice: DiceCombatState
 }
 
 export interface GraphDuelResult {
@@ -490,11 +496,15 @@ export function prepareGraphDuel(
   }
 
   const enemy: Combatant = { ...node.enemy, hp: node.enemy.maxHp }
-  const combat = createCombat(card, enemy, {
-    seed: run.dungeon.seed,
+  const weightsByDungeon: Record<string, DiceSplitWeights> | undefined =
+    balance.dice.enemySplitWeightsByDungeon
+  const dungeonWeights = run.dungeonId ? weightsByDungeon?.[run.dungeonId] : undefined
+  const dice = createDiceCombat(card, enemy, {
+    seed: run.dungeon.seed + run.round,
     playerTraits: playerTraitsFor(run.dungeon, card),
     enemyTraits: enemyTraitsFor(run.dungeon, enemy),
     playerArtifacts: run.dungeon.artifacts,
+    enemySplitWeights: dungeonWeights,
   })
 
   return {
@@ -503,7 +513,76 @@ export function prepareGraphDuel(
     card,
     enemy,
     hpBefore: card.hp,
-    combat,
+    dice,
+  }
+}
+
+/**
+ * Wraps the dice transcript in the legacy `CombatState` shape stored in
+ * `DungeonRoundResult`; saves keep validating and tournament code is untouched.
+ */
+function diceToCombatState(dice: DiceCombatState): CombatState {
+  const events: CombatEvent[] = []
+  for (const event of dice.events) {
+    if (event.type === 'hit' || event.type === 'riposte') {
+      events.push({
+        type: 'hit',
+        src: event.src,
+        dst: event.dst,
+        dmg: event.dmg,
+        eff: event.eff,
+        evade: false,
+        crit: false,
+      })
+    } else if (event.type === 'thorns') {
+      events.push({
+        type: 'thorns',
+        src: event.src,
+        dst: event.dst,
+        dmg: event.dmg,
+        eff: event.eff,
+      })
+    } else if (event.type === 'revive') {
+      events.push({ type: 'revive', side: event.side, hp: event.hp })
+    } else if (event.type === 'death') {
+      events.push({ type: 'death', side: event.side })
+    } else if (event.type === 'suppress') {
+      events.push({ type: 'suppress', side: event.side, faction: event.faction })
+    } else if (event.type === 'steal') {
+      events.push({
+        type: 'steal',
+        to: event.to,
+        from: event.from,
+        hp: event.hp,
+        atk: event.atk,
+      })
+    }
+  }
+  events.unshift({ type: 'combatStart' })
+
+  return {
+    seed: dice.seed,
+    rngSeed: dice.rngSeed,
+    tick: dice.round,
+    turn: dice.initiative.first,
+    player: { ...dice.player },
+    enemy: { ...dice.enemy },
+    traits: {
+      player: [...dice.traits.player],
+      enemy: [...dice.traits.enemy],
+    },
+    artifacts: {
+      player: [...dice.artifacts.player],
+      enemy: [...dice.artifacts.enemy],
+    },
+    revived: { ...dice.revived },
+    dead: { ...dice.dead },
+    stats: {
+      player: { ...dice.stats.player },
+      enemy: { ...dice.stats.enemy },
+    },
+    events,
+    winner: dice.winner,
   }
 }
 
@@ -512,7 +591,7 @@ export function commitGraphDuel(
   run: GraphRunState,
   prepared: PreparedGraphDuel,
 ): GraphDuelResult {
-  const { node, cardId, card, enemy, hpBefore, combat } = prepared
+  const { node, cardId, card, enemy, hpBefore, dice } = prepared
   const step = run.round
   const previous = run.dungeon.activeCardId
 
@@ -527,11 +606,11 @@ export function commitGraphDuel(
     rotation.lastFoughtRound = step
   }
 
-  const winner: Side = combat.winner ?? 'enemy'
-  const cardDied = combat.player.hp <= 0
+  const winner: Side = dice.winner ?? 'enemy'
+  const cardDied = dice.player.hp <= 0
 
   const roundStats = createCardStats(cardId)
-  applyCombatToStats(roundStats, combat, 'player', cardDied)
+  applyDiceCombatToStats(roundStats, dice, 'player', cardDied)
   mergeStats(run.dungeon.stats[cardId]!, roundStats)
 
   let healed = 0
@@ -542,7 +621,7 @@ export function commitGraphDuel(
     }
     run.dungeon.activeCardId = null
   } else {
-    card.hp = Math.min(combat.player.hp, card.maxHp)
+    card.hp = Math.min(dice.player.hp, card.maxHp)
     run.dungeon.activeCardId = cardId
     healed = applyPostRound(card, run.dungeon.artifacts)
   }
@@ -556,9 +635,11 @@ export function commitGraphDuel(
     hpAfter: card.hp,
     healed,
     stats: roundStats,
-    combat,
+    combat: diceToCombatState(dice),
   }
   run.dungeon.results.push(result)
+  // A completed duel no longer needs its resume snapshot.
+  delete run.pendingDuel
 
   let gold = 0
   let stones = 0

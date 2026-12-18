@@ -38,6 +38,12 @@ import {
 import { enemyTraitsFor } from '../engine/dungeon.ts'
 import { MetaStore } from '../engine/meta.ts'
 import { xpProgress } from '../engine/progression.ts'
+import {
+  advanceDiceRound,
+  canConfirm,
+  resolveRound,
+  type DiceEvent,
+} from '../engine/diceCombat.ts'
 import { COIN_FLIP_THRESHOLD, mulberry32 } from '../engine/rng.ts'
 import {
   bannerFactions,
@@ -52,21 +58,19 @@ import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { clampScroll, dragScroll } from './collectionLayout.ts'
-import { CombatRunner } from './combatRunner.ts'
+import { DiceDuelView } from './DiceDuelView.ts'
 import { runResultView } from './dungeonResults.ts'
-import { EventFeed } from './eventFeed.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
   colorToCss,
   defaultSpeed,
-  formatEvent,
   matrixHints,
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
-import { summarizeCombat } from './results.ts'
+import { summarizeDiceCombat } from './results.ts'
 import { SCENES } from './routing.ts'
 import {
   addEventPanelBackground,
@@ -78,7 +82,7 @@ import {
   type SceneBackgroundName,
 } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
-import { audio, playCombatEventSound } from './audio.ts'
+import { audio } from './audio.ts'
 import {
   beginScene,
   markOverlay,
@@ -89,6 +93,7 @@ import {
 } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
 import { addAudioToggle } from './audioToggle.ts'
+import { addLocaleToggle } from './localeToggle.ts'
 
 const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
@@ -103,8 +108,16 @@ const MAP_BOTTOM = VIEW.H - 44
 const MAP_CENTER_Y = (MAP_TOP + MAP_BOTTOM) / 2
 const MAP_WIDTH = MAP_RIGHT - MAP_LEFT
 const NODE_RADIUS = 28
-const DUEL_SCALE = 0.9
-const DUEL_RESULT_DELAY_MS = 500
+
+interface DuelView {
+  prepared: PreparedGraphDuel
+  node: GraphNode
+  names: SideNames
+  screen: DiceDuelView
+  speed: number
+  locked: boolean
+  timers: Phaser.Time.TimerEvent[]
+}
 
 /** DUN-06 full-screen duel picker geometry. */
 const PICKER_COLUMNS = 4
@@ -140,18 +153,6 @@ const NODE_COLORS: Record<GraphNodeType, number> = {
   chest: L.color.gold,
   boss: L.color.danger,
   exit: L.color.success,
-}
-
-interface DuelView {
-  prepared: PreparedGraphDuel
-  node: GraphNode
-  names: SideNames
-  feed: EventFeed
-  cards: Record<Side, CardView>
-  log: Phaser.GameObjects.Text
-  runner: CombatRunner
-  highlights: Record<Side, Phaser.GameObjects.Rectangle>
-  soundCursor: number
 }
 
 interface NodePoint {
@@ -207,7 +208,7 @@ export class MapScene extends Phaser.Scene {
     this.overlay = null
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.duel?.runner.stop()
+      this.duel?.screen.destroy()
       this.duel = null
       this.overlayCleanup?.()
       this.overlayCleanup = null
@@ -247,6 +248,14 @@ export class MapScene extends Phaser.Scene {
           wipeGraphSquad(this.run)
         }
         this.finish('failed')
+        return
+      }
+      if (this.run.pendingDuel) {
+        // Resumed duels skip `buildMap`, which normally mounts the shared
+        // header toggles; keep the global audio/locale controls available.
+        addAudioToggle(this)
+        addLocaleToggle(this)
+        this.resumeDuel(this.run, this.run.pendingDuel)
         return
       }
       this.buildMap(this.run)
@@ -1751,197 +1760,284 @@ export class MapScene extends Phaser.Scene {
     if (!run) return
 
     const prepared = prepareGraphDuel(run, node, cardId)
+    run.pendingDuel = prepared
+    this.store.recordRound(run)
     const enemyCard = this.cards.find((card) => card.id === prepared.enemy.cardId)
-    this.playDuel(prepared, node, {
+    this.playDuel(run, prepared, node, {
       player: this.cardName(cardId),
       enemy: localizedCardName(prepared.enemy.cardId, enemyCard?.name ?? prepared.enemy.cardId),
     })
   }
 
+  private resumeDuel(run: GraphRun, prepared: PreparedGraphDuel): void {
+    const node = run.graph.nodes.find((entry) => entry.id === prepared.node.id) ?? prepared.node
+    const enemyCard = this.cards.find((card) => card.id === prepared.enemy.cardId)
+    this.playDuel(run, prepared, node, {
+      player: this.cardName(prepared.cardId),
+      enemy: localizedCardName(prepared.enemy.cardId, enemyCard?.name ?? prepared.enemy.cardId),
+    })
+  }
+
   private playDuel(
+    _run: GraphRun,
     prepared: PreparedGraphDuel,
     node: GraphNode,
     names: SideNames,
   ): void {
     const layer = this.overlayLayer()
-    const feed = new EventFeed(names, 8)
+    const state = prepared.dice
+    const speed = defaultSpeed()
 
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
-        .setStrokeStyle(L.panel.strongStrokeWidth, node.type === 'boss' ? L.color.danger : L.color.line),
-    )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          158,
-          node.type === 'boss'
-            ? t('map.bossTitle', { column: node.column })
-            : t('map.duelTitle', { column: node.column }),
-          {
-            fontFamily: L.family.serif,
-            fontSize: L.font.title,
-            color: colorToCss(node.type === 'boss' ? L.color.danger : L.color.gold),
-          },
-        )
-        .setOrigin(0.5),
-    )
-
-    const initiative = prepared.combat.events.find(
-      (event) => event.type === 'initiative',
-    )
-    if (initiative) {
-      layer.add(
-        this.add
-          .text(VIEW.W / 2, 198, formatEvent(initiative, names), {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.gold),
-          })
-          .setOrigin(0.5),
-      )
-    }
-
-    const cardY = 240
-    const playerX = VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE
-    const enemyX = VIEW.W / 2 + 140
-    const centerY = cardY + (L.cardH * DUEL_SCALE) / 2
-    const highlightWidth = L.cardW * DUEL_SCALE + 16
-    const highlightHeight = L.cardH * DUEL_SCALE + 16
-    const highlights: Record<Side, Phaser.GameObjects.Rectangle> = {
-      player: this.add
-        .rectangle(
-          playerX + (L.cardW * DUEL_SCALE) / 2,
-          centerY,
-          highlightWidth,
-          highlightHeight,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
-      enemy: this.add
-        .rectangle(
-          enemyX + (L.cardW * DUEL_SCALE) / 2,
-          centerY,
-          highlightWidth,
-          highlightHeight,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
-    }
-    layer.add(highlights.player)
-    layer.add(highlights.enemy)
-
-    const playerCard = new CardView(
-      this,
-      playerX,
-      cardY,
-      this.duelVm(prepared, names, 'player'),
-      DUEL_SCALE,
-    )
-    const enemyCard = new CardView(
-      this,
-      enemyX,
-      cardY,
-      this.duelVm(prepared, names, 'enemy'),
-      DUEL_SCALE,
-    )
-    layer.add(playerCard)
-    layer.add(enemyCard)
-
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, centerY, 'VS', {
-          fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.mute),
-        })
-        .setOrigin(0.5),
-    )
-
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, 820, 1200, 190, L.color.surface2)
-        .setStrokeStyle(2, L.color.line),
-    )
-    layer.add(
-      this.add.text(VIEW.W / 2 - 580, 742, t('map.battleLog'), {
-        fontFamily: L.family.serif,
-        fontSize: L.font.h2,
-        color: colorToCss(L.color.ink),
-      }),
-    )
-    const log = this.add.text(VIEW.W / 2 - 580, 775, '', {
-      fontFamily: L.family.mono,
-      fontSize: L.font.small,
-      color: colorToCss(L.color.dim),
-      lineSpacing: 3,
-      wordWrap: { width: 1160, useAdvancedWrap: true },
-    })
-    layer.add(log)
-
-    const speedButton = addOutlineButton(this, {
-      x: VIEW.W / 2 + 560,
-      y: 158,
-      width: 220,
-      height: 48,
-      label: t('map.speedLabel', { speed: 1 }),
-      parent: layer,
-      onClick: () => {
-        const runner = this.duel?.runner
-        if (!runner) return
-        runner.setSpeed(otherSpeed(runner.currentSpeed))
-        speedButton.setLabel(t('map.speedLabel', { speed: runner.currentSpeed }))
-      },
-    })
-
-    const runner = new CombatRunner(prepared.combat, {
-      tickMs: balance.combat.tickMs,
-      speed: defaultSpeed(),
-      onTick: () => this.refreshDuel(),
-      onFinish: () => this.finishDuel(),
-    })
-
-    this.duel = {
+    const duel: DuelView = {
       prepared,
       node,
       names,
-      feed,
-      cards: { player: playerCard, enemy: enemyCard },
-      log,
-      runner,
-      highlights,
-      soundCursor: 0,
+      screen: null as unknown as DiceDuelView,
+      speed,
+      locked: false,
+      timers: [],
     }
 
-    revealLayer(this, layer)
-    this.refreshDuel()
-    runner.start()
+    const screen = new DiceDuelView(this, {
+      layer,
+      state,
+      nodeType: node.type === 'boss' ? 'boss' : 'enemy',
+      column: node.column,
+      names,
+      playerVm: (hpOverride) => this.duelVm(prepared, names, 'player', hpOverride),
+      enemyVm: (hpOverride) => this.duelVm(prepared, names, 'enemy', hpOverride),
+      speed,
+      onToggleSpeed: () => {
+        if (this.duel !== duel) return
+        duel.speed = otherSpeed(duel.speed)
+        duel.screen.setSpeed(duel.speed)
+      },
+      onChange: () => this.persistDuel(duel),
+      onConfirm: () => this.confirmDuel(duel),
+    })
+    duel.screen = screen
+    this.duel = duel
+
+    this.overlayCleanup = () => {
+      for (const timer of duel.timers) timer.remove(false)
+      duel.timers.length = 0
+      screen.destroy()
+    }
+
+    if (state.winner !== null) {
+      duel.locked = true
+      screen.setBusy(true)
+      this.scheduleDuel(duel, Math.max(200, Math.round(balance.dice.resolveStepMs / duel.speed)), () =>
+        this.finishDuel(),
+      )
+    } else if (state.phase !== 'planning') {
+      duel.locked = true
+      screen.setBusy(true)
+      advanceDiceRound(state)
+      duel.locked = false
+      screen.clearSelection()
+      screen.setBusy(false)
+      this.persistDuel(duel)
+    }
   }
 
-  private refreshDuel(): void {
-    const duel = this.duel
-    if (!duel) return
+  private persistDuel(duel: DuelView): void {
+    const run = this.run
+    if (!run || this.duel !== duel) return
+    run.pendingDuel = duel.prepared
+    this.store.recordRound(run)
+  }
 
-    const update = duel.feed.drain(duel.prepared.combat.events)
-    if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
+  private scheduleDuel(duel: DuelView, delay: number, fn: () => void): void {
+    const timer = this.time.delayedCall(delay, () => {
+      const index = duel.timers.indexOf(timer)
+      if (index >= 0) duel.timers.splice(index, 1)
+      if (this.duel !== duel || !this.run) return
+      fn()
+    })
+    duel.timers.push(timer)
+  }
 
-    const events = duel.prepared.combat.events
-    for (; duel.soundCursor < events.length; duel.soundCursor += 1) {
-      const event = events[duel.soundCursor]
-      if (event) playCombatEventSound(event)
+  private confirmDuel(duel: DuelView): void {
+    if (this.duel !== duel || duel.locked || !this.run) return
+    const state = duel.prepared.dice
+    if (state.phase !== 'planning' || !canConfirm(state)) return
+    const before = { player: state.player.hp, enemy: state.enemy.hp }
+    if (!resolveRound(state)) return
+    duel.locked = true
+    // Keep the pre-resolution HP on screen until the reveal animation starts.
+    duel.screen.setBusy(true)
+    duel.screen.refresh({ hp: before, active: state.initiative.first })
+    const events = state.events.slice(state.resolveStart)
+    this.animateDuelRound(duel, events, before)
+  }
+
+  private animateDuelRound(
+    duel: DuelView,
+    events: readonly DiceEvent[],
+    before: { player: number; enemy: number },
+  ): void {
+    const state = duel.prepared.dice
+    const shown: Record<Side, number> = { player: before.player, enemy: before.enemy }
+    const threshold = balance.dice.breakThreshold
+    let cursor = 0
+
+    const stepDelay = (): number =>
+      Math.max(120, Math.round(balance.dice.resolveStepMs / duel.speed))
+
+    const finishRound = (): void => {
+      if (this.duel !== duel || !this.run) return
+      duel.screen.refresh({
+        hp: { player: state.player.hp, enemy: state.enemy.hp },
+        active: null,
+      })
+      if (state.winner !== null) {
+        this.finishDuel()
+        return
+      }
+      advanceDiceRound(state)
+      duel.locked = false
+      duel.screen.clearSelection()
+      duel.screen.setBusy(false)
+      this.persistDuel(duel)
     }
 
-    duel.cards.player.refresh(this.duelVm(duel.prepared, duel.names, 'player'))
-    duel.cards.enemy.refresh(this.duelVm(duel.prepared, duel.names, 'enemy'))
+    const next = (): void => {
+      if (this.duel !== duel || !this.run) return
+      const event = events[cursor]
+      if (!event) {
+        finishRound()
+        return
+      }
+      cursor += 1
+      this.applyDuelEvent(duel, event, shown, threshold)
+      if (cursor >= events.length) {
+        const delay = Math.max(200, Math.round(balance.dice.resultDelayMs / duel.speed))
+        this.scheduleDuel(duel, delay, finishRound)
+      } else {
+        this.scheduleDuel(duel, stepDelay(), next)
+      }
+    }
 
-    const combat = duel.prepared.combat
-    for (const side of ['player', 'enemy'] as const) {
-      const active = !combat.winner && combat.turn === side
-      duel.highlights[side].setFillStyle(L.color.gold, active ? 0.1 : 0)
-      duel.highlights[side].setStrokeStyle(4, L.color.gold, active ? 1 : 0)
+    next()
+  }
+
+  private applyDuelEvent(
+    duel: DuelView,
+    event: DiceEvent,
+    shown: Record<Side, number>,
+    threshold: number,
+  ): void {
+    const state = duel.prepared.dice
+    const refresh = (active: Side | null): void => {
+      duel.screen.refresh({ hp: { ...shown }, active })
+    }
+    const subtract = (side: Side, amount: number): void => {
+      shown[side] = Math.max(0, shown[side] - amount)
+    }
+
+    switch (event.type) {
+      case 'reveal':
+        audio.play('deploy')
+        duel.screen.spawnBanner(t('dice.banner.reveal'), L.color.gold)
+        refresh(state.initiative.first)
+        break
+      case 'counter':
+        audio.play('press')
+        duel.screen.spawnFloater(
+          event.side,
+          t('dice.float.counter'),
+          L.color.success,
+        )
+        refresh(event.side)
+        break
+      case 'attack':
+        refresh(event.side)
+        break
+      case 'hit':
+      case 'riposte': {
+        subtract(event.dst, event.eff)
+        audio.play('hit')
+        duel.screen.spawnFloater(
+          event.dst,
+          event.type === 'riposte'
+            ? t('dice.float.riposte', { amount: event.eff })
+            : t('dice.float.hit', { amount: event.eff }),
+          event.type === 'riposte' ? L.color.gold : L.color.danger,
+        )
+        refresh(event.src)
+        break
+      }
+      case 'thorns':
+        subtract(event.dst, event.eff)
+        audio.play('hit')
+        duel.screen.spawnFloater(
+          event.dst,
+          t('dice.float.thorns', { amount: event.eff }),
+          L.color.warning,
+        )
+        refresh(event.src)
+        break
+      case 'recovery':
+        audio.play('deploy')
+        duel.screen.spawnFloater(
+          'player',
+          t('dice.float.recovery', { gain: event.gain }),
+          L.color.xp,
+        )
+        break
+      case 'ability':
+        if (event.active) {
+          audio.play('artifact')
+          duel.screen.spawnFloater(
+            'player',
+            t('dice.float.ability', {
+              name: traitName(TRAIT_TYPES[event.faction]),
+            }),
+            L.color.gold,
+          )
+        } else {
+          audio.play('press')
+          duel.screen.spawnFloater(
+            'player',
+            t('dice.float.abilityOff'),
+            L.color.mute,
+          )
+        }
+        break
+      case 'break':
+        audio.play('press')
+        duel.screen.spawnFloater(
+          'player',
+          t('dice.float.break', { value: event.value, max: threshold }),
+          L.color.gold,
+        )
+        break
+      case 'stun':
+        audio.play('crit')
+        duel.screen.spawnFloater(
+          'enemy',
+          t('dice.float.stun'),
+          L.color.warning,
+        )
+        duel.screen.spawnBanner(t('dice.float.stun'), L.color.warning)
+        refresh(event.side === 'enemy' ? 'enemy' : 'player')
+        break
+      case 'revive':
+        shown[event.side] = event.hp
+        audio.play('artifact')
+        duel.screen.spawnFloater(
+          event.side,
+          t('dice.float.revive', { hp: event.hp }),
+          L.color.success,
+        )
+        refresh(event.side)
+        break
+      case 'death':
+        audio.play('hit')
+        break
+      default:
+        break
     }
   }
 
@@ -1949,21 +2045,23 @@ export class MapScene extends Phaser.Scene {
     const duel = this.duel
     if (!duel || !this.run) return
 
-    duel.runner.stop()
-    this.time.delayedCall(DUEL_RESULT_DELAY_MS, () => {
+    duel.locked = true
+    const delay = Math.max(200, Math.round(balance.dice.resultDelayMs / duel.speed))
+    this.scheduleDuel(duel, delay, () => {
       if (!this.run || this.duel !== duel) return
-
       const result = commitGraphDuel(this.run, duel.prepared)
+      this.store.recordRound(this.run)
       this.duel = null
       this.showDuelResult(duel, result)
     })
   }
 
+
   private showDuelResult(duel: DuelView, result: GraphDuelResult): void {
     const run = this.run
     if (!run) return
 
-    const summary = summarizeCombat(duel.prepared.combat, duel.names)
+    const summary = summarizeDiceCombat(duel.prepared.dice, duel.names)
     const win = result.winner === 'player'
     audio.play(win ? 'victory' : 'defeat')
     const layer = this.overlayLayer()
@@ -2363,8 +2461,10 @@ export class MapScene extends Phaser.Scene {
     prepared: PreparedGraphDuel,
     names: SideNames,
     side: Side,
+    hpOverride?: number,
   ): CardVM {
-    const combatant = prepared.combat[side]
+    const state = prepared.dice
+    const combatant = state[side]
     const run = this.run
     return {
       id: combatant.cardId,
@@ -2373,14 +2473,14 @@ export class MapScene extends Phaser.Scene {
       cls: combatant.cls,
       level: combatant.level ?? 1,
       atk: combatant.atk,
-      hp: combatant.hp,
+      hp: hpOverride ?? combatant.hp,
       maxHp: combatant.maxHp,
       dmg: combatant.dmg,
       speed: combatant.speed,
       xp: 0,
       xpMax: 1,
       artifact: side === 'player' ? (run?.dungeon.artifacts[0] ?? null) : null,
-      traitActive: prepared.combat.traits[side].length > 0,
+      traitActive: state.traits[side].includes(combatant.faction),
     }
   }
 

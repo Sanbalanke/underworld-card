@@ -1,7 +1,11 @@
 import { describe, it } from 'vitest'
 import { balance } from '../src/engine/balance.ts'
 import { loadCards } from '../src/engine/cards.ts'
-import { createCombat, tick, type Combatant } from '../src/engine/combat.ts'
+import type { Combatant } from '../src/engine/combat.ts'
+import {
+  autoPlayDiceDuel,
+  createDiceCombat,
+} from '../src/engine/diceCombat.ts'
 import {
   advanceTo,
   availableNodeIds,
@@ -52,6 +56,8 @@ interface DuelSample {
   enemyClass: CombatClass
   enemyLevel: number
   won: boolean
+  /** Mirror probes only: did the equal-speed coin flip give the player first move? */
+  firstPlayer?: boolean
 }
 
 interface RunResult {
@@ -409,13 +415,13 @@ function simulateRun(
 
     // Enemy or boss duel.
     const prepared = prepareGraphDuel(run, node, cardId)
-    while (!prepared.combat.winner) tick(prepared.combat)
+    autoPlayDiceDuel(prepared.dice)
     const committed = commitGraphDuel(run, prepared)
     foughtAt.set(cardId, run.round)
     const won = committed.winner === 'player'
     if (TRACE) {
       console.log(
-        `TRACE duel vs ${node.enemy?.cardId}/${node.enemy?.faction}/${node.enemy?.cls} L${node.enemy?.level} winner=${committed.winner} playerHp=${committed.result.hpAfter} ticks=${prepared.combat.tick}`,
+        `TRACE duel vs ${node.enemy?.cardId}/${node.enemy?.faction}/${node.enemy?.cls} L${node.enemy?.level} winner=${committed.winner} playerHp=${committed.result.hpAfter} rounds=${prepared.dice.round}`,
       )
     }
     result.fights += 1
@@ -760,8 +766,12 @@ function simulateDuelBalance(fightsPerPair = 40): void {
             if (!enemy) continue
             for (let fight = 0; fight < fightsPerPair; fight += 1) {
               seed += 1
-              const combat = createCombat(player, enemy, { seed })
-              while (!combat.winner) tick(combat)
+              const combat = autoPlayDiceDuel(createDiceCombat(player, enemy, { seed }))
+              const playerWon = combat.winner === 'player'
+              // CBT-01 role-balanced matrix: credit the winning card with a win
+              // and the losing card with a loss regardless of which side got
+              // the smart player policy. This cancels the acting-side
+              // Intent & Break edge so stats parity is measured instead.
               duelSamples.push({
                 nodeType: 'enemy',
                 playerFaction,
@@ -770,7 +780,17 @@ function simulateDuelBalance(fightsPerPair = 40): void {
                 enemyFaction,
                 enemyClass,
                 enemyLevel: level,
-                won: combat.winner === 'player',
+                won: playerWon,
+              })
+              duelSamples.push({
+                nodeType: 'enemy',
+                playerFaction: enemyFaction,
+                playerClass: enemyClass,
+                playerLevel: level,
+                enemyFaction: playerFaction,
+                enemyClass: playerClass,
+                enemyLevel: level,
+                won: !playerWon,
               })
             }
           }
@@ -780,13 +800,13 @@ function simulateDuelBalance(fightsPerPair = 40): void {
   }
 
   printDuelTable(
-    'Изолированные дуэли: фракции (без трейтов и артефактов)',
+    'Изолированные дуэли: фракции (обе роли, без трейтов и артефактов)',
     duelSamples,
     'Фракция',
     (sample) => sample.playerFaction,
   )
   printDuelTable(
-    'Изолированные дуэли: классы (без трейтов и артефактов)',
+    'Изолированные дуэли: классы (обе роли, без трейтов и артефактов)',
     duelSamples,
     'Класс',
     (sample) => sample.playerClass,
@@ -832,12 +852,13 @@ function simulateMirrorDuels(fightsPerPair = 200): void {
 
         for (let fight = 0; fight < fightsPerPair; fight += 1) {
           seed += 1
-          const combat = createCombat(fighter, fighter, {
-            seed,
-            playerTraits: [faction],
-            enemyTraits: [faction],
-          })
-          while (!combat.winner) tick(combat)
+          const combat = autoPlayDiceDuel(
+            createDiceCombat(fighter, fighter, {
+              seed,
+              playerTraits: [faction],
+              enemyTraits: [faction],
+            }),
+          )
           samples.push({
             nodeType: cls === 'boss' ? 'boss' : 'enemy',
             playerFaction: faction,
@@ -847,6 +868,7 @@ function simulateMirrorDuels(fightsPerPair = 200): void {
             enemyClass: cls,
             enemyLevel: level,
             won: combat.winner === 'player',
+            firstPlayer: combat.initiative.first === 'player',
           })
         }
       }
@@ -854,8 +876,8 @@ function simulateMirrorDuels(fightsPerPair = 200): void {
   }
 
   console.log('\n### Зеркальные дуэли (та же фракция/класс/уровень)\n')
-  console.log('| Срез | Бои | Победы | Винрейт |')
-  console.log('|---|---:|---:|---:|')
+  console.log('| Срез | Бои | Победы | Винрейт | Первый ход игрока (coin flip) |')
+  console.log('|---|---:|---:|---:|---:|')
   const rows: Array<[string, DuelSample[]]> = [
     ['Все зеркала', samples],
     ['Только боссы', samples.filter((sample) => sample.playerClass === 'boss')],
@@ -868,8 +890,9 @@ function simulateMirrorDuels(fightsPerPair = 200): void {
   ]
   for (const [label, subset] of rows) {
     const wins = subset.filter((sample) => sample.won).length
+    const first = subset.filter((sample) => sample.firstPlayer).length
     console.log(
-      `| ${label} | ${subset.length} | ${wins} | ${fmt(percent(wins, subset.length))}% |`,
+      `| ${label} | ${subset.length} | ${wins} | ${fmt(percent(wins, subset.length))}% | ${fmt(percent(first, subset.length))}% |`,
     )
   }
 

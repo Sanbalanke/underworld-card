@@ -124,6 +124,40 @@
     "evacuateAfterRound": 9,
     "rotation": "benchedUntilAllOthersFought"
   },
+  "dice": {
+    "diceCount": 3,
+    "dieSides": 6,
+    "maxStamina": 6,
+    "cost": {
+      "fast": 2,
+      "power": 3,
+      "parry": 1,
+      "dodge": 1,
+      "ability": 2,
+      "recovery": 0,
+      "peek": 0,
+      "reroll": 0
+    },
+    "recoveryGain": [1, 3, 5],
+    "breakThreshold": 3,
+    "attackPenaltyMultiplier": 0.5,
+    "doubleHitMultiplier": 2,
+    "enemySplitWeights": {
+      "attackOnly": 35,
+      "attackTwo": 30,
+      "defenseTwo": 20,
+      "defenseOnly": 15
+    },
+    "enemySplitWeightsByDungeon": {
+      "ashen-crypt": { "attackOnly": 32, "attackTwo": 31, "defenseTwo": 21, "defenseOnly": 16 },
+      "sunken-temple": { "attackOnly": 40, "attackTwo": 28, "defenseTwo": 20, "defenseOnly": 12 },
+      "abyss-throne": { "attackOnly": 38, "attackTwo": 29, "defenseTwo": 21, "defenseOnly": 12 }
+    },
+    "enemyLowHpRatio": 0.35,
+    "enemyDefensiveShift": 25,
+    "resolveStepMs": 420,
+    "resultDelayMs": 600
+  },
   "nodeMap": {
     "columns": 11,
     "chestColumn": 5,

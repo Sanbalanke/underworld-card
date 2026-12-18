@@ -1,4 +1,5 @@
 import type { Combatant, CombatState, Side } from './combat.ts'
+import type { DiceCombatState } from './diceCombat.ts'
 
 export interface RunCard extends Combatant {
   isBoss: boolean
@@ -64,6 +65,27 @@ export function applyCombatToStats(
     (stats.hits ?? 0) +
     combat.events.filter((event) => event.type === 'hit' && event.src === side)
       .length
+  if (died) stats.died = true
+}
+
+export function applyDiceCombatToStats(
+  stats: RunCardStats,
+  dice: DiceCombatState,
+  side: Side,
+  died: boolean,
+): void {
+  const own = side === 'player' ? dice.stats.player : dice.stats.enemy
+  stats.fights += 1
+  stats.damageDealt += own.dealt
+  stats.effectiveDamage += own.effective
+  stats.damageTaken += own.taken
+  const hits = dice.events.filter(
+    (event) =>
+      (event.type === 'hit' || event.type === 'riposte') &&
+      event.src === side &&
+      event.eff > 0,
+  ).length
+  stats.hits = (stats.hits ?? 0) + hits
   if (died) stats.died = true
 }
 

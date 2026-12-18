@@ -1,0 +1,1090 @@
+import { reflectDamage, type ArtifactLoadout } from './artifacts.ts'
+import { balance, type DiceSplitWeights } from './balance.ts'
+import {
+  combatSpeed,
+  type Combatant,
+  type CombatStats,
+  type Side,
+} from './combat.ts'
+import { multiplier } from './matrix.ts'
+import { percentOf, percentRatio } from './percent.ts'
+import { COIN_FLIP_THRESHOLD, mulberry32Step } from './rng.ts'
+import type { Faction } from './types.ts'
+
+export const DICE_ACTIONS = [
+  'fast',
+  'power',
+  'parry',
+  'dodge',
+  'recovery',
+  'ability',
+  'peek',
+  'reroll',
+] as const
+
+export type DiceActionId = (typeof DICE_ACTIONS)[number]
+export type DiceActionSlot = 'attack' | 'defense' | 'utility' | 'focus'
+export type AttackActionId = 'fast' | 'power'
+export type DefenseActionId = 'parry' | 'dodge'
+
+export const ATTACK_ACTIONS: readonly AttackActionId[] = ['fast', 'power']
+export const DEFENSE_ACTIONS: readonly DefenseActionId[] = ['parry', 'dodge']
+
+/** Which slot each action occupies; at most one attack and one defense card per round. */
+export const ACTION_SLOT: Record<DiceActionId, DiceActionSlot> = {
+  fast: 'attack',
+  power: 'attack',
+  parry: 'defense',
+  dodge: 'defense',
+  recovery: 'utility',
+  ability: 'utility',
+  peek: 'focus',
+  reroll: 'focus',
+}
+
+/** Correct defense for each attack type. */
+export const COUNTER_ACTION: Record<AttackActionId, DefenseActionId> = {
+  fast: 'parry',
+  power: 'dodge',
+}
+
+/** Correct attack type that bypasses each defense. */
+export const ATTACK_AGAINST_DEFENSE: Record<DefenseActionId, AttackActionId> = {
+  parry: 'power',
+  dodge: 'fast',
+}
+
+export function isAttackAction(action: DiceActionId): action is AttackActionId {
+  return action === 'fast' || action === 'power'
+}
+
+export function isDefenseAction(action: DiceActionId): action is DefenseActionId {
+  return action === 'parry' || action === 'dodge'
+}
+
+export function isFocusAction(action: DiceActionId): boolean {
+  return action === 'peek' || action === 'reroll'
+}
+
+export function counters(defense: DefenseActionId, attack: AttackActionId): boolean {
+  return COUNTER_ACTION[attack] === defense
+}
+
+export interface EnemyIntent {
+  attack: AttackActionId | null
+  defense: DefenseActionId | null
+  /** Bounds over the hidden dice split, computed from visible enemy dice. */
+  attackRange: [number, number] | null
+  defenseRange: [number, number] | null
+  /** Exact hidden powers; only shown after peek or reveal. */
+  attackSum: number
+  defenseSum: number
+  stunned: boolean
+}
+
+export type DiceEvent =
+  | { type: 'combatStart' }
+  | {
+      type: 'initiative'
+      first: Side
+      playerSpeed: number
+      enemySpeed: number
+      tieBreak?: 'coinFlip'
+      roll?: number
+    }
+  | { type: 'suppress'; side: Side; faction: Faction }
+  | { type: 'steal'; to: Side; from: Side; hp: number; atk: number }
+  | { type: 'roundStart'; round: number }
+  | { type: 'roll'; side: Side; dice: number[] }
+  | { type: 'intent'; intent: EnemyIntent }
+  | { type: 'focus'; side: Side; action: DiceActionId }
+  | { type: 'reroll'; side: Side; dice: number[] }
+  | { type: 'reveal'; side: Side; placement: (DiceActionId | null)[] }
+  | { type: 'recovery'; side: Side; gain: number }
+  | { type: 'stamina'; side: Side; value: number }
+  | { type: 'ability'; side: Side; faction: Faction; active: boolean }
+  | { type: 'counter'; side: Side; action: DefenseActionId; attack: AttackActionId; sum: number }
+  | { type: 'attack'; side: Side; action: AttackActionId; sum: number; countered: boolean }
+  | { type: 'hit'; src: Side; dst: Side; dmg: number; eff: number }
+  | { type: 'riposte'; src: Side; dst: Side; dmg: number; eff: number }
+  | { type: 'break'; side: Side; value: number }
+  | { type: 'stun'; side: Side }
+  | { type: 'thorns'; src: Side; dst: Side; dmg: number; eff: number }
+  | { type: 'revive'; side: Side; hp: number }
+  | { type: 'death'; side: Side }
+  | { type: 'combatEnd'; winner: Side; stats: Record<Side, CombatStats> }
+
+export interface DiceCombatOptions {
+  seed?: number
+  playerTraits?: Faction[]
+  enemyTraits?: Faction[]
+  playerArtifacts?: ArtifactLoadout
+  enemyArtifacts?: ArtifactLoadout
+  /** Optional dungeon-specific override of `balance.dice.enemySplitWeights`. */
+  enemySplitWeights?: DiceSplitWeights
+}
+
+export type DiceCombatPhase = 'planning' | 'resolved' | 'finished'
+
+export interface DiceCombatState {
+  seed: number
+  rngSeed: number
+  round: number
+  phase: DiceCombatPhase
+  player: Combatant
+  enemy: Combatant
+  traits: Record<Side, Faction[]>
+  artifacts: Record<Side, ArtifactLoadout>
+  enemySplitWeights: DiceSplitWeights
+  revived: Record<Side, boolean>
+  dead: Record<Side, boolean>
+  stats: Record<Side, CombatStats>
+  initiative: {
+    first: Side
+    playerSpeed: number
+    enemySpeed: number
+    tieBreak?: 'coinFlip'
+    roll?: number
+  }
+  playerDice: number[]
+  enemyDice: number[]
+  playerPlacement: (DiceActionId | null)[]
+  enemyPlacement: (DiceActionId | null)[]
+  intent: EnemyIntent
+  revealed: boolean
+  peeked: boolean
+  focusUsed: DiceActionId | null
+  stamina: number
+  maxStamina: number
+  breakMeter: number
+  /** Enemy skips the current round (set when a Break stun was triggered). */
+  enemyStunned: boolean
+  /** Enemy will skip the next round. */
+  stunPending: boolean
+  /** Next player hit (attack or riposte) deals double damage. */
+  doubleNextHit: boolean
+  demonStolen: boolean
+  winner: Side | null
+  events: DiceEvent[]
+  /** Index in `events` where the latest resolution transcript begins. */
+  resolveStart: number
+}
+
+function nextRandom(state: DiceCombatState): number {
+  const step = mulberry32Step(state.rngSeed)
+  state.rngSeed = step.state
+  return step.value
+}
+
+function opposite(side: Side): Side {
+  return side === 'player' ? 'enemy' : 'player'
+}
+
+function cloneCombatant(combatant: Combatant): Combatant {
+  return { ...combatant }
+}
+
+function dedupe(factions: Faction[]): Faction[] {
+  return Array.from(new Set(factions))
+}
+
+function hasTrait(state: DiceCombatState, side: Side, faction: Faction): boolean {
+  return state.traits[side].includes(faction)
+}
+
+function suppressAll(state: DiceCombatState, side: Side): void {
+  for (const faction of state.traits[side]) {
+    state.events.push({ type: 'suppress', side, faction })
+  }
+  state.traits[side] = []
+}
+
+function applyLight(state: DiceCombatState): void {
+  const playerLight = hasTrait(state, 'player', 'light')
+  const enemyLight = hasTrait(state, 'enemy', 'light')
+
+  if (playerLight && enemyLight) {
+    state.traits.player = state.traits.player.filter((f) => f !== 'light')
+    state.traits.enemy = state.traits.enemy.filter((f) => f !== 'light')
+    state.events.push({ type: 'suppress', side: 'player', faction: 'light' })
+    state.events.push({ type: 'suppress', side: 'enemy', faction: 'light' })
+    return
+  }
+
+  if (playerLight) suppressAll(state, 'enemy')
+  else if (enemyLight) suppressAll(state, 'player')
+}
+
+function steal(state: DiceCombatState, thief: Side): void {
+  const victim = opposite(thief)
+  const config = balance.traits.demon
+  const amount = Math.floor(percentOf(state[victim].maxHp, config.hpPercent))
+
+  state[victim].maxHp -= amount
+  state[victim].hp -= amount
+  state[thief].maxHp += amount
+  state[thief].hp += amount
+  state[thief].atk += config.atk
+  const thiefDmg = state[thief].dmg
+  if (thiefDmg) {
+    state[thief].dmg = [thiefDmg[0] + config.atk, thiefDmg[1] + config.atk]
+  }
+
+  state.events.push({
+    type: 'steal',
+    to: thief,
+    from: victim,
+    hp: amount,
+    atk: config.atk,
+  })
+}
+
+function applyDemonSteal(state: DiceCombatState): void {
+  if (state.demonStolen) return
+  const playerDemon = hasTrait(state, 'player', 'demon')
+  const enemyDemon = hasTrait(state, 'enemy', 'demon')
+
+  if (playerDemon === enemyDemon) return
+  state.demonStolen = true
+  steal(state, playerDemon ? 'player' : 'enemy')
+}
+
+function rollDie(state: DiceCombatState): number {
+  const cfg = balance.dice
+  return 1 + Math.floor(nextRandom(state) * cfg.dieSides)
+}
+
+function rollDice(state: DiceCombatState): number[] {
+  return Array.from({ length: balance.dice.diceCount }, () => rollDie(state))
+}
+
+function emptyPlacement(): (DiceActionId | null)[] {
+  return Array.from({ length: balance.dice.diceCount }, () => null)
+}
+
+function actionsWithDice(
+  placement: (DiceActionId | null)[],
+): DiceActionId[] {
+  const actions: DiceActionId[] = []
+  for (const action of placement) {
+    if (action !== null && !actions.includes(action)) actions.push(action)
+  }
+  return actions
+}
+
+export function actionDice(
+  state: DiceCombatState,
+  side: Side,
+  action: DiceActionId,
+): number[] {
+  const placement = side === 'player' ? state.playerPlacement : state.enemyPlacement
+  const dice = side === 'player' ? state.playerDice : state.enemyDice
+  const values: number[] = []
+  for (let index = 0; index < placement.length; index += 1) {
+    if (placement[index] === action) {
+      const value = dice[index]
+      if (value !== undefined) values.push(value)
+    }
+  }
+  return values
+}
+
+export function actionSum(
+  state: DiceCombatState,
+  side: Side,
+  action: DiceActionId,
+): number {
+  return actionDice(state, side, action).reduce((sum, value) => sum + value, 0)
+}
+
+function placedAttack(
+  state: DiceCombatState,
+  side: Side,
+): AttackActionId | null {
+  const placement = side === 'player' ? state.playerPlacement : state.enemyPlacement
+  for (const action of actionsWithDice(placement)) {
+    if (isAttackAction(action)) return action
+  }
+  return null
+}
+
+function placedDefense(
+  state: DiceCombatState,
+  side: Side,
+): DefenseActionId | null {
+  const placement = side === 'player' ? state.playerPlacement : state.enemyPlacement
+  for (const action of actionsWithDice(placement)) {
+    if (isDefenseAction(action)) return action
+  }
+  return null
+}
+
+function hasDiceOnOtherAction(
+  state: DiceCombatState,
+  otherAction: DiceActionId,
+  exceptIndex: number,
+): boolean {
+  for (let index = 0; index < state.playerPlacement.length; index += 1) {
+    if (index !== exceptIndex && state.playerPlacement[index] === otherAction) {
+      return true
+    }
+  }
+  return false
+}
+
+function otherActionInSameSlot(action: DiceActionId): DiceActionId | null {
+  const slot = ACTION_SLOT[action]
+  if (slot !== 'attack' && slot !== 'defense') return null
+  const alternatives = slot === 'attack' ? ATTACK_ACTIONS : DEFENSE_ACTIONS
+  for (const candidate of alternatives) {
+    if (candidate !== action) return candidate
+  }
+  return null
+}
+
+/**
+ * Places (or returns to tray) a player die. Handles slot limits, focus
+ * sacrifice/reroll, and locks focus dice until the round ends.
+ */
+export function setDie(
+  state: DiceCombatState,
+  dieIndex: number,
+  actionId: DiceActionId | null,
+): boolean {
+  if (state.phase !== 'planning' || state.winner !== null) return false
+  if (dieIndex < 0 || dieIndex >= state.playerPlacement.length) return false
+
+  const current = state.playerPlacement[dieIndex] ?? null
+  // Focus dice are sacrificed and locked until the round resolves.
+  if (current !== null && isFocusAction(current)) return false
+
+  if (actionId === null) {
+    state.playerPlacement[dieIndex] = null
+    return true
+  }
+
+  if (isFocusAction(actionId)) {
+    if (state.focusUsed !== null) return false
+    state.playerPlacement[dieIndex] = actionId
+    state.focusUsed = actionId
+
+    if (actionId === 'peek') {
+      state.peeked = true
+    } else {
+      // Reroll the two remaining dice back in the tray.
+      for (let index = 0; index < state.playerPlacement.length; index += 1) {
+        if (index === dieIndex) continue
+        state.playerDice[index] = rollDie(state)
+        state.playerPlacement[index] = null
+      }
+      state.events.push({
+        type: 'reroll',
+        side: 'player',
+        dice: state.playerDice.slice(),
+      })
+    }
+
+    state.events.push({ type: 'focus', side: 'player', action: actionId })
+    return true
+  }
+
+  const other = otherActionInSameSlot(actionId)
+  if (other !== null && hasDiceOnOtherAction(state, other, dieIndex)) {
+    return false
+  }
+
+  state.playerPlacement[dieIndex] = actionId
+  return true
+}
+
+/** True once all dice (including a sacrificed focus die) are placed. */
+export function canConfirm(state: DiceCombatState): boolean {
+  if (state.phase !== 'planning' || state.winner !== null) return false
+  return state.playerPlacement.every((action) => action !== null)
+}
+
+function sortedIndicesDesc(dice: number[]): number[] {
+  return dice
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => b.value - a.value || a.index - b.index)
+    .map((entry) => entry.index)
+}
+
+function rangeFor(
+  dice: number[],
+  hasAttack: boolean,
+  hasDefense: boolean,
+): [number, number] | null {
+  if (!hasAttack && !hasDefense) return null
+  const min = Math.min(...dice)
+  const sum = dice.reduce((total, value) => total + value, 0)
+  if (hasAttack && hasDefense) return [min, sum - min]
+  return [min, sum]
+}
+
+function pickEnemyAttack(state: DiceCombatState): AttackActionId {
+  return nextRandom(state) < COIN_FLIP_THRESHOLD ? 'fast' : 'power'
+}
+
+function pickEnemyDefense(state: DiceCombatState): DefenseActionId {
+  return nextRandom(state) < COIN_FLIP_THRESHOLD ? 'parry' : 'dodge'
+}
+
+function planEnemy(state: DiceCombatState): void {
+  const cfg = balance.dice
+  const weights = state.enemySplitWeights
+  const low =
+    state.enemy.maxHp > 0 &&
+    state.enemy.hp / state.enemy.maxHp < cfg.enemyLowHpRatio
+
+  const attackOnly = Math.max(
+    0,
+    weights.attackOnly - (low ? cfg.enemyDefensiveShift : 0),
+  )
+  const attackTwo = weights.attackTwo
+  const defenseTwo = weights.defenseTwo + (low ? cfg.enemyDefensiveShift : 0)
+  const defenseOnly = weights.defenseOnly + (low ? cfg.enemyDefensiveShift : 0)
+  const total = attackOnly + attackTwo + defenseTwo + defenseOnly
+
+  let attackCount: number
+  let hasAttack: boolean
+  let hasDefense: boolean
+  const roll = nextRandom(state) * total
+  if (roll < attackOnly) {
+    attackCount = cfg.diceCount
+    hasAttack = true
+    hasDefense = false
+  } else if (roll < attackOnly + attackTwo) {
+    attackCount = cfg.diceCount - 1
+    hasAttack = true
+    hasDefense = true
+  } else if (roll < attackOnly + attackTwo + defenseTwo) {
+    attackCount = 1
+    hasAttack = true
+    hasDefense = true
+  } else {
+    attackCount = 0
+    hasAttack = false
+    hasDefense = true
+  }
+
+  const attack = hasAttack ? pickEnemyAttack(state) : null
+  const defense = hasDefense ? pickEnemyDefense(state) : null
+  const order = sortedIndicesDesc(state.enemyDice)
+  const placement = emptyPlacement()
+
+  order.forEach((dieIndex, position) => {
+    if (position < attackCount) {
+      placement[dieIndex] = attack
+    } else {
+      placement[dieIndex] = defense
+    }
+  })
+
+  state.enemyPlacement = placement
+  state.intent = {
+    attack,
+    defense,
+    attackRange: rangeFor(state.enemyDice, hasAttack, false),
+    defenseRange: rangeFor(state.enemyDice, false, hasDefense),
+    attackSum: attack ? actionSum(state, 'enemy', attack) : 0,
+    defenseSum: defense ? actionSum(state, 'enemy', defense) : 0,
+    stunned: false,
+  }
+  if (hasAttack && hasDefense) {
+    // When both cards are present the hidden split gives at most two dice
+    // to either card, so tighten both bounds to the two-dice range.
+    const range = rangeFor(state.enemyDice, true, true)
+    state.intent.attackRange = range
+    state.intent.defenseRange = range
+  }
+}
+
+function startRound(state: DiceCombatState): void {
+  state.round += 1
+  state.phase = 'planning'
+  state.revealed = false
+  state.focusUsed = null
+  state.peeked = false
+  state.playerDice = rollDice(state)
+  state.enemyDice = rollDice(state)
+  state.playerPlacement = emptyPlacement()
+  state.enemyPlacement = emptyPlacement()
+  state.enemyStunned = state.stunPending
+  state.stunPending = false
+
+  if (state.enemyStunned) {
+    state.intent = {
+      attack: null,
+      defense: null,
+      attackRange: null,
+      defenseRange: null,
+      attackSum: 0,
+      defenseSum: 0,
+      stunned: true,
+    }
+  } else {
+    planEnemy(state)
+  }
+
+  state.events.push({ type: 'roundStart', round: state.round })
+  state.events.push({ type: 'roll', side: 'player', dice: state.playerDice.slice() })
+  state.events.push({ type: 'roll', side: 'enemy', dice: state.enemyDice.slice() })
+  state.events.push({ type: 'intent', intent: { ...state.intent } })
+}
+
+export function createDiceCombat(
+  player: Combatant,
+  enemy: Combatant,
+  options: DiceCombatOptions = {},
+): DiceCombatState {
+  const seed = options.seed ?? balance.combat.defaultSeed
+  const playerSpeed = combatSpeed(player)
+  const enemySpeed = combatSpeed(enemy)
+
+  const state: DiceCombatState = {
+    seed,
+    rngSeed: seed,
+    round: 0,
+    phase: 'planning',
+    player: cloneCombatant(player),
+    enemy: cloneCombatant(enemy),
+    traits: {
+      player: dedupe(options.playerTraits ?? []),
+      enemy: dedupe(options.enemyTraits ?? []),
+    },
+    artifacts: {
+      player: options.playerArtifacts ?? [],
+      enemy: options.enemyArtifacts ?? [],
+    },
+    enemySplitWeights: options.enemySplitWeights ?? balance.dice.enemySplitWeights,
+    revived: { player: false, enemy: false },
+    dead: { player: false, enemy: false },
+    stats: {
+      player: { dealt: 0, effective: 0, taken: 0 },
+      enemy: { dealt: 0, effective: 0, taken: 0 },
+    },
+    initiative: { first: 'player', playerSpeed, enemySpeed },
+    playerDice: [],
+    enemyDice: [],
+    playerPlacement: [],
+    enemyPlacement: [],
+    intent: {
+      attack: null,
+      defense: null,
+      attackRange: null,
+      defenseRange: null,
+      attackSum: 0,
+      defenseSum: 0,
+      stunned: false,
+    },
+    revealed: false,
+    peeked: false,
+    focusUsed: null,
+    stamina: balance.dice.maxStamina,
+    maxStamina: balance.dice.maxStamina,
+    breakMeter: 0,
+    enemyStunned: false,
+    stunPending: false,
+    doubleNextHit: false,
+    demonStolen: false,
+    winner: null,
+    events: [],
+    resolveStart: 0,
+  }
+
+  if (playerSpeed === enemySpeed) {
+    const roll = nextRandom(state)
+    const first: Side = roll >= COIN_FLIP_THRESHOLD ? 'player' : 'enemy'
+    state.initiative = {
+      first,
+      playerSpeed,
+      enemySpeed,
+      tieBreak: 'coinFlip',
+      roll,
+    }
+  } else {
+    state.initiative = {
+      first: playerSpeed > enemySpeed ? 'player' : 'enemy',
+      playerSpeed,
+      enemySpeed,
+    }
+  }
+
+  state.events.push({ type: 'combatStart' })
+  state.events.push({ type: 'initiative', ...state.initiative })
+
+  applyLight(state)
+  applyDemonSteal(state)
+  startRound(state)
+
+  return state
+}
+
+function hordeBonus(state: DiceCombatState, side: Side): number {
+  if (!hasTrait(state, side, 'horde')) return 0
+  const config = balance.traits.horde
+  const combatant = state[side]
+  const missingHp = combatant.maxHp - Math.max(combatant.hp, 0)
+  const missingPercent = percentRatio(missingHp, combatant.maxHp)
+  const steps = Math.floor(missingPercent / config.missingStepPercent)
+  return steps * config.atkPerMissingStep
+}
+
+function randomWeaponValue(state: DiceCombatState, side: Side): number {
+  const combatant = state[side]
+  const range = combatant.dmg
+  if (!range) return combatant.atk
+  const [min, max] = range
+  const span = max - min + 1
+  return min + Math.floor(nextRandom(state) * span)
+}
+
+function resolveSideDeath(state: DiceCombatState, side: Side): void {
+  if (state.dead[side]) return
+  if (state[side].hp > 0) return
+
+  if (hasTrait(state, side, 'darkness') && !state.revived[side]) {
+    state.revived[side] = true
+    const hp = Math.floor(
+      percentOf(state[side].maxHp, balance.traits.darkness.hpPercent),
+    )
+    state[side].hp = hp
+    state.events.push({ type: 'revive', side, hp })
+    return
+  }
+
+  state.dead[side] = true
+  state[side].hp = 0
+  state.events.push({ type: 'death', side })
+}
+
+function applyPreparedDamage(
+  state: DiceCombatState,
+  src: Side,
+  dst: Side,
+  rawDamage: number,
+  kind: 'hit' | 'riposte',
+): void {
+  const damage = Math.max(0, Math.floor(rawDamage))
+  const effective = Math.min(damage, Math.max(state[dst].hp, 0))
+  state[dst].hp -= effective
+  state.stats[src].dealt += damage
+  state.stats[src].effective += effective
+  state.stats[dst].taken += effective
+
+  state.events.push(
+    kind === 'riposte'
+      ? { type: 'riposte', src, dst, dmg: damage, eff: effective }
+      : { type: 'hit', src, dst, dmg: damage, eff: effective },
+  )
+
+  const reflect = reflectDamage(effective, state.artifacts[dst])
+  if (reflect > 0) {
+    const reflectEffective = Math.min(reflect, Math.max(state[src].hp, 0))
+    state[src].hp -= reflectEffective
+    state.stats[dst].dealt += reflect
+    state.stats[dst].effective += reflectEffective
+    state.stats[src].taken += reflectEffective
+    state.events.push({
+      type: 'thorns',
+      src: dst,
+      dst: src,
+      dmg: reflect,
+      eff: reflectEffective,
+    })
+  }
+
+  resolveSideDeath(state, dst)
+  if (!state.dead[dst]) resolveSideDeath(state, src)
+  else resolveSideDeath(state, src)
+}
+
+interface RoundPlan {
+  playerAttack: AttackActionId | null
+  playerDefense: DefenseActionId | null
+  enemyAttack: AttackActionId | null
+  enemyDefense: DefenseActionId | null
+  attackPenalty: boolean
+  abilityActive: boolean
+  abilityBonus: number
+}
+
+interface ResolveContext {
+  plan: RoundPlan
+}
+
+function resolveAttack(
+  state: DiceCombatState,
+  attacker: Side,
+  ctx: ResolveContext,
+): void {
+  if (state.winner !== null) return
+  const defender = opposite(attacker)
+  if (state.dead[attacker] || state[attacker].hp <= 0) return
+
+  const attackAction =
+    attacker === 'player' ? ctx.plan.playerAttack : ctx.plan.enemyAttack
+  if (!attackAction) return
+
+  const attackSum = actionSum(state, attacker, attackAction)
+  const defenseAction =
+    defender === 'player' ? ctx.plan.playerDefense : ctx.plan.enemyDefense
+  const defenseSum = defenseAction ? actionSum(state, defender, defenseAction) : 0
+  const canCounter =
+    defenseAction !== null &&
+    !state.dead[defender] &&
+    state[defender].hp > 0 &&
+    counters(defenseAction, attackAction)
+
+  if (canCounter && defenseAction) {
+    state.events.push({
+      type: 'counter',
+      side: defender,
+      action: defenseAction,
+      attack: attackAction,
+      sum: defenseSum,
+    })
+    state.events.push({
+      type: 'attack',
+      side: attacker,
+      action: attackAction,
+      sum: attackSum,
+      countered: true,
+    })
+
+    const doubled = defender === 'player' && state.doubleNextHit
+    let riposte =
+      defenseSum *
+      randomWeaponValue(state, defender) *
+      multiplier(state[defender].cls, state[attacker].cls)
+    riposte += hordeBonus(state, defender)
+    if (defender === 'player') {
+      riposte += ctx.plan.abilityBonus
+      if (doubled) {
+        riposte *= balance.dice.doubleHitMultiplier
+        state.doubleNextHit = false
+      }
+    }
+
+    applyPreparedDamage(state, defender, attacker, riposte, 'riposte')
+
+    if (defender === 'player') {
+      state.breakMeter += 1
+      state.events.push({ type: 'break', side: 'player', value: state.breakMeter })
+      if (state.breakMeter >= balance.dice.breakThreshold) {
+        state.breakMeter = 0
+        if (!state.dead.enemy) {
+          // The Break rewards apply to the following player hit, not to the
+          // riposte that triggered it.
+          state.stunPending = true
+          state.doubleNextHit = true
+          state.events.push({ type: 'stun', side: 'enemy' })
+        }
+      }
+    }
+    return
+  }
+
+  state.events.push({
+    type: 'attack',
+    side: attacker,
+    action: attackAction,
+    sum: attackSum,
+    countered: false,
+  })
+
+  let damage =
+    attackSum *
+    randomWeaponValue(state, attacker) *
+    multiplier(state[attacker].cls, state[defender].cls)
+  damage += hordeBonus(state, attacker)
+
+  if (attacker === 'player') {
+    damage += ctx.plan.abilityBonus
+    if (ctx.plan.attackPenalty) {
+      damage *= balance.dice.attackPenaltyMultiplier
+    }
+    if (state.doubleNextHit) {
+      damage *= balance.dice.doubleHitMultiplier
+      state.doubleNextHit = false
+    }
+  }
+
+  applyPreparedDamage(state, attacker, defender, damage, 'hit')
+}
+
+function finishCombat(state: DiceCombatState, winner: Side): void {
+  state.winner = winner
+  state.phase = 'finished'
+  state.events.push({
+    type: 'combatEnd',
+    winner,
+    stats: {
+      player: { ...state.stats.player },
+      enemy: { ...state.stats.enemy },
+    },
+  })
+}
+
+function checkWinner(state: DiceCombatState): void {
+  if (state.winner !== null) return
+  resolveSideDeath(state, 'enemy')
+  resolveSideDeath(state, 'player')
+  if (state.dead.enemy || state.enemy.hp <= 0) {
+    finishCombat(state, 'player')
+  } else if (state.dead.player || state.player.hp <= 0) {
+    finishCombat(state, 'enemy')
+  }
+}
+
+/**
+ * Resolves the confirmed round: reveals enemy placement, pays stamina, then
+ * resolves strikes in initiative order (riposte/Break/thorns/revive included).
+ */
+export function resolveRound(state: DiceCombatState): boolean {
+  if (!canConfirm(state)) return false
+
+  state.phase = 'resolved'
+  state.resolveStart = state.events.length
+  state.revealed = true
+
+  state.events.push({
+    type: 'reveal',
+    side: 'enemy',
+    placement: state.enemyPlacement.slice(),
+  })
+
+  const playerActions = actionsWithDice(state.playerPlacement)
+  const playerAttack = placedAttack(state, 'player')
+  const playerDefense = placedDefense(state, 'player')
+  const enemyAttack = state.enemyStunned ? null : placedAttack(state, 'enemy')
+  const enemyDefense = state.enemyStunned ? null : placedDefense(state, 'enemy')
+
+  const recoveryCount = actionDice(state, 'player', 'recovery').length
+  const recoveryGain = balance.dice.recoveryGain[recoveryCount - 1] ?? 0
+  if (recoveryGain > 0) {
+    state.stamina = Math.min(state.maxStamina, state.stamina + recoveryGain)
+    state.events.push({ type: 'recovery', side: 'player', gain: recoveryGain })
+  }
+
+  let totalCost = 0
+  for (const action of playerActions) {
+    totalCost += balance.dice.cost[action]
+  }
+  const hasAbility = playerActions.includes('ability')
+  let attackPenalty = false
+  let abilityActive = hasAbility
+  if (state.stamina >= totalCost) {
+    state.stamina -= totalCost
+  } else {
+    state.stamina = 0
+    if (playerAttack) attackPenalty = true
+    if (hasAbility) abilityActive = false
+  }
+  state.events.push({ type: 'stamina', side: 'player', value: state.stamina })
+
+  let abilityBonus = 0
+  if (hasAbility) {
+    const faction = state.player.faction
+    const active = abilityActive && hasTrait(state, 'player', faction)
+    state.events.push({
+      type: 'ability',
+      side: 'player',
+      faction,
+      active,
+    })
+    if (active) {
+      if (faction === 'horde') abilityBonus += hordeBonus(state, 'player')
+      if (faction === 'demon') applyDemonSteal(state)
+      if (faction === 'light') suppressAll(state, 'enemy')
+    }
+  }
+
+  const ctx: ResolveContext = {
+    plan: {
+      playerAttack,
+      playerDefense,
+      enemyAttack,
+      enemyDefense,
+      attackPenalty,
+      abilityActive,
+      abilityBonus,
+    },
+  }
+
+  resolveAttack(state, state.initiative.first, ctx)
+  if (state.winner === null) {
+    resolveAttack(state, opposite(state.initiative.first), ctx)
+  }
+
+  checkWinner(state)
+  if (state.winner === null) {
+    state.phase = 'resolved'
+    state.enemyStunned = false
+  }
+  return true
+}
+
+/** Advances from a resolved round into the next planning round. */
+export function advanceDiceRound(state: DiceCombatState): boolean {
+  if (state.winner !== null || state.phase !== 'resolved') return false
+  startRound(state)
+  return true
+}
+
+/** Exact enemy power for a card; only meaningful after peek or reveal. */
+export function enemyPower(
+  state: DiceCombatState,
+  slot: 'attack' | 'defense',
+): number {
+  if (slot === 'attack') {
+    return state.intent.attack
+      ? actionSum(state, 'enemy', state.intent.attack)
+      : 0
+  }
+  return state.intent.defense
+    ? actionSum(state, 'enemy', state.intent.defense)
+    : 0
+}
+
+export interface DamagePreview {
+  countered: boolean
+  min: number
+  max: number
+}
+
+function statDamageRange(
+  state: DiceCombatState,
+  src: Side,
+  dst: Side,
+  diceSum: number,
+): [number, number] {
+  const combatant = state[src]
+  const [lo, hi] = combatant.dmg ?? [combatant.atk, combatant.atk]
+  const mult = multiplier(combatant.cls, state[dst].cls)
+  const bonus = hordeBonus(state, src)
+  return [
+    Math.floor((diceSum * lo * mult + bonus)),
+    Math.floor((diceSum * hi * mult + bonus)),
+  ]
+}
+
+/**
+ * Live preview for a player attack card given the visible enemy intent.
+ * `countered` is true when the enemy intent carries the matching defense.
+ */
+export function previewAttack(
+  state: DiceCombatState,
+  action: AttackActionId,
+): DamagePreview {
+  if (state.intent.defense && counters(state.intent.defense, action)) {
+    return { countered: true, min: 0, max: 0 }
+  }
+  const sum = actionSum(state, 'player', action)
+  if (sum <= 0) return { countered: false, min: 0, max: 0 }
+  const [min, max] = statDamageRange(state, 'player', 'enemy', sum)
+  const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
+  return { countered: false, min: min * factor, max: max * factor }
+}
+
+/** Live preview for a player defense card's riposte if the counter is right. */
+export function previewRiposte(
+  state: DiceCombatState,
+  action: DefenseActionId,
+): DamagePreview {
+  const enemyAttack = state.intent.attack
+  const correct = enemyAttack !== null && counters(action, enemyAttack)
+  const sum = actionSum(state, 'player', action)
+  if (!correct || sum <= 0) {
+    return { countered: false, min: 0, max: 0 }
+  }
+  const [min, max] = statDamageRange(state, 'player', 'enemy', sum)
+  const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
+  return { countered: true, min: min * factor, max: max * factor }
+}
+
+/** Simple deterministic policy used by the balance simulation and smoke tests. */
+export function autoPlacePlayer(state: DiceCombatState): void {
+  if (state.phase !== 'planning') return
+  const cfg = balance.dice
+  const intent = state.intent
+
+  const correctDefense: DefenseActionId | null =
+    intent.attack && !state.enemyStunned ? COUNTER_ACTION[intent.attack] : null
+
+  // Pick the attack type that the visible enemy defense does not counter.
+  const attack: AttackActionId = intent.defense
+    ? ATTACK_AGAINST_DEFENSE[intent.defense]
+    : 'power'
+
+  const defenseCost = correctDefense ? cfg.cost[correctDefense] : 0
+  const attackCost = cfg.cost[attack]
+  const canAffordBoth =
+    correctDefense !== null && state.stamina >= defenseCost + attackCost
+  const useDefense = canAffordBoth
+
+  // When a round cannot pay for defense+attack, the greedy player skips the
+  // counter (accepting the hit) and spends dice on recovery to keep attacking.
+  let recoveryDice = 0
+  let stamina = state.stamina
+  const defenseDice = useDefense ? 1 : 0
+  const maxRecovery = Math.max(0, cfg.diceCount - defenseDice - 1)
+  while (stamina < attackCost && recoveryDice < maxRecovery) {
+    recoveryDice += 1
+    stamina += cfg.recoveryGain[recoveryDice - 1] ?? 0
+  }
+
+  let attackDice = cfg.diceCount - defenseDice - recoveryDice
+  if (attackDice < 1) attackDice = 1
+
+  const order = sortedIndicesDesc(state.playerDice)
+  let cursor = 0
+  for (let i = 0; i < attackDice && cursor < order.length; i += 1) {
+    const dieIndex = order[cursor]
+    cursor += 1
+    if (dieIndex !== undefined) setDie(state, dieIndex, attack)
+  }
+  if (useDefense && correctDefense) {
+    const dieIndex = order[cursor]
+    cursor += 1
+    if (dieIndex !== undefined) setDie(state, dieIndex, correctDefense)
+  }
+  for (let i = 0; i < recoveryDice && cursor < order.length; i += 1) {
+    const dieIndex = order[cursor]
+    cursor += 1
+    if (dieIndex !== undefined) setDie(state, dieIndex, 'recovery')
+  }
+  // Fill any leftovers into the attack card.
+  while (cursor < order.length) {
+    const dieIndex = order[cursor]
+    cursor += 1
+    if (dieIndex !== undefined) {
+      if (!setDie(state, dieIndex, attack)) {
+        setDie(state, dieIndex, 'recovery')
+      }
+    }
+  }
+}
+
+/** Runs a full duel with the auto policy; used by `tools/sim.ts`. */
+export function autoPlayDiceDuel(state: DiceCombatState): DiceCombatState {
+  while (state.winner === null) {
+    if (state.phase === 'resolved') {
+      advanceDiceRound(state)
+      continue
+    }
+    autoPlacePlayer(state)
+    if (!resolveRound(state)) {
+      // Guarantee progress even if the heuristic could not place every die.
+      for (let index = 0; index < state.playerPlacement.length; index += 1) {
+        if (state.playerPlacement[index] === null) {
+          setDie(state, index, 'recovery')
+        }
+      }
+      if (!canConfirm(state)) return state
+      resolveRound(state)
+    }
+  }
+  return state
+}
