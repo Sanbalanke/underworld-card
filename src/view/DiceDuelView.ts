@@ -1504,8 +1504,6 @@ export class DiceDuelView {
   private previewText(action: DiceActionId): { text: string; color: number } {
     const state = this.state
     const sum = actionDice(state, 'player', action).reduce((a, b) => a + b, 0)
-    const numberRange = (min: number, max: number): string =>
-      min === max ? String(min) : `${min}–${max}`
     if (action === 'fast' || action === 'power') {
       if (sum <= 0) {
         return { text: t('dice.preview.noDice'), color: L.color.dim }
@@ -1526,9 +1524,7 @@ export class DiceDuelView {
       }
       if (preview.blocked) {
         return {
-          text: t('dice.preview.fullBlock', {
-            range: numberRange(preview.riposteMin, preview.riposteMax),
-          }),
+          text: t('dice.preview.fullBlock'),
           color: L.color.success,
         }
       }

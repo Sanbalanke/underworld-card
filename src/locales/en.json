@@ -460,8 +460,8 @@
     "desc": {
       "fast": "Fast attack. Countered by parry.",
       "power": "Heavy attack. Countered by dodge.",
-      "parry": "Correct counter: defense > attack blocks, grants riposte and +1 Break; otherwise reduces damage partially.",
-      "dodge": "Correct counter: defense > attack blocks, grants riposte and +1 Break; otherwise reduces damage partially.",
+      "parry": "Correct counter: defense > attack blocks and grants +1 Break; otherwise reduces damage partially.",
+      "dodge": "Correct counter: defense > attack blocks and grants +1 Break; otherwise reduces damage partially.",
       "recovery": "1 die: +1 · 2 dice: +3 · 3 dice: +5 stamina.",
       "ability": "Activates the card faction trait.",
       "peek": "Sacrifice a die: exact enemy powers for this round.",
@@ -475,7 +475,7 @@
       "noDice": "Place dice",
       "blocked": "Full block",
       "partial": "Partial: −{amount}",
-      "fullBlock": "Full block + riposte: {range} + Break",
+      "fullBlock": "Full block + Break",
       "wrongCounter": "Wrong counter",
       "riposte": "Riposte: {min}–{max}",
       "riposteEmpty": "Riposte: place dice",
@@ -499,7 +499,7 @@
     "turnResolving": "Resolving the round…",
     "turnFinished": "Combat finished",
     "round": "Round {round}",
-    "counterRule": "Parry counters fast attack, dodge counters heavy attack. Defense above attack is a full block with riposte and +1 Break; otherwise it only reduces damage partially.",
+    "counterRule": "Parry counters fast attack, dodge counters heavy attack. Defense above attack is a full block with +1 Break; otherwise it reduces damage partially. Defense deals no damage to the enemy.",
     "focusRule": "Peek and reroll sacrifice one die and lock it until the round ends; only one focus action is available per round.",
     "selectedPlaced": "Die {value} on “{action}”",
     "selectedDie": "Die {value} selected",
@@ -516,13 +516,13 @@
     "help": {
       "title": "Help",
       "countersTitle": "Counters",
-      "countersText": "Parry ⊃ fast attack, dodge ⊃ heavy attack. Damage = max(0, attack sum − defense sum) only on a correct counter; otherwise defense is not subtracted. Full block, riposte and +1 Break happen only when defense is strictly above attack.",
+      "countersText": "Parry ⊃ fast attack, dodge ⊃ heavy attack. Damage = max(0, attack sum − defense sum) only on a correct counter; otherwise defense is not subtracted. Full block and +1 Break happen only when defense is strictly above attack. Defense deals no damage to the enemy.",
       "focusTitle": "Focus",
       "focusText": "Peek and reroll sacrifice one die and lock it until the round ends; only one of them is available per round. Peek reveals exact enemy powers, reroll rerolls the two remaining dice.",
       "placementTitle": "Placing dice",
       "placementText": "Drag a die onto a card or select a die and click a card. Place all 3 dice and press “Confirm move”. Dice on attack, defense, recovery and ability can be moved; focus dice are locked.",
       "staminaTitle": "Stamina and Break",
-      "staminaText": "At the start of each round stamina regenerates by +2. Recovery grants +1/+3/+5 before action costs are paid; if stamina is short, attacks deal ×½ damage. Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled."
+      "staminaText": "At the start of each round stamina regenerates by +1. Recovery grants +1/+3/+5 before action costs are paid; if stamina is short, attacks deal ×½ damage. Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled."
     },
     "banner": {
       "reveal": "Placement revealed"

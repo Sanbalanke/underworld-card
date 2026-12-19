@@ -130,7 +130,7 @@
     "diceCount": 3,
     "dieSides": 6,
     "maxStamina": 6,
-    "roundStaminaRegen": 2,
+    "roundStaminaRegen": 1,
     "cost": {
       "fast": 2,
       "power": 4,

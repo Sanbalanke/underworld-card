@@ -177,7 +177,7 @@ export interface DiceCombatState {
   enemyStunned: boolean
   /** Enemy will skip the next round. */
   stunPending: boolean
-  /** Next player hit (attack or riposte) deals double damage. */
+  /** Next player hit (attack) deals double damage. */
   doubleNextHit: boolean
   demonStolen: boolean
   winner: Side | null
@@ -788,34 +788,17 @@ function resolveAttack(
       net,
     })
 
-    // Only a strict defense advantage is a full block: no damage, riposte and
-    // +1 Break. A correct counter with defenseSum <= attackSum only reduces the
-    // incoming damage to net; it grants no riposte and no Break.
+    // Only a strict defense advantage is a full block: no incoming damage and
+    // +1 Break. Defense cards never deal return damage. A correct counter with
+    // defenseSum <= attackSum only reduces the incoming damage to net; it grants
+    // no Break.
     if (blocked) {
-      const doubled = defender === 'player' && state.doubleNextHit
-      let riposte =
-        defenseSum *
-        randomWeaponValue(state, defender) *
-        multiplier(state[defender].cls, state[attacker].cls)
-      riposte += hordeBonus(state, defender)
-      if (defender === 'player') {
-        riposte += ctx.plan.abilityBonus
-        if (doubled) {
-          riposte *= balance.dice.doubleHitMultiplier
-          state.doubleNextHit = false
-        }
-      }
-
-      applyPreparedDamage(state, defender, attacker, riposte, 'riposte')
-
       if (defender === 'player') {
         state.breakMeter += 1
         state.events.push({ type: 'break', side: 'player', value: state.breakMeter })
         if (state.breakMeter >= balance.dice.breakThreshold) {
           state.breakMeter = 0
           if (!state.dead.enemy) {
-            // The Break rewards apply to the following player hit, not to the
-            // riposte that triggered it.
             state.stunPending = true
             state.doubleNextHit = true
             state.events.push({ type: 'stun', side: 'enemy' })
@@ -883,7 +866,7 @@ function checkWinner(state: DiceCombatState): void {
 
 /**
  * Resolves the confirmed round: reveals enemy placement, pays stamina, then
- * resolves strikes in initiative order (riposte/Break/thorns/revive included).
+ * resolves strikes in initiative order (Break/thorns/revive included).
  */
 export function resolveRound(state: DiceCombatState): boolean {
   if (!canConfirm(state)) return false
@@ -1036,7 +1019,7 @@ export interface DefensePreview {
   /** Net damage range that gets through (after weapon/matrix, before stamina/Break). */
   netMin: number
   netMax: number
-  /** Riposte damage range; non-zero only for a full block. */
+  /** Kept for compatibility; defense cards deal no return damage (always 0). */
   riposteMin: number
   riposteMax: number
 }
@@ -1103,8 +1086,9 @@ export function previewAttack(
 
 /**
  * Live preview for a player defense card: raw net range against the enemy
- * attack intent, and a full-block riposte range only when defenseSum is
- * strictly above the visible attack upper bound (or the exact value).
+ * attack intent. A full block (no incoming damage) is shown only when
+ * defenseSum is strictly above the visible attack upper bound (or exact value).
+ * Defense cards deal no return damage, so the legacy riposte ranges stay 0.
  */
 export function previewDefense(
   state: DiceCombatState,
@@ -1130,26 +1114,17 @@ export function previewDefense(
   const netMax = statDamageRange(state, 'enemy', 'player', netHi)[1]
   const blocked = defenseSum > attackHi
 
-  let riposteMin = 0
-  let riposteMax = 0
-  if (blocked && defenseSum > 0) {
-    const [min, max] = statDamageRange(state, 'player', 'enemy', defenseSum)
-    const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
-    riposteMin = Math.floor(min * factor)
-    riposteMax = Math.floor(max * factor)
-  }
-
   return {
     correct: true,
     blocked,
     netMin,
     netMax,
-    riposteMin,
-    riposteMax,
+    riposteMin: 0,
+    riposteMax: 0,
   }
 }
 
-/** Live preview for a player defense card's riposte if it is a full block. */
+/** Legacy helper; defense cards no longer deal riposte damage. */
 export function previewRiposte(
   state: DiceCombatState,
   action: DefenseActionId,

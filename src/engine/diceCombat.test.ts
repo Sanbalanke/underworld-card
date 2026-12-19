@@ -67,14 +67,14 @@ describe('dice combat (CBT-01)', () => {
     expect(setDie(state, 2, 'dodge')).toBe(true)
   })
 
-  it('applies contest counter: strict block with riposte/Break, partial reduction below attack', () => {
+  it('applies contest counter: strict block with Break, partial reduction below attack', () => {
     const blockedState = createDiceCombat(
       fighter({ hp: 100, maxHp: 100 }),
       fighter({ cardId: 'b', hp: 100, maxHp: 100, dmg: [6, 6] }),
       { seed: 3 },
     )
     manual(blockedState)
-    // 3 dice on parry = 9 > enemy fast 6: full block, riposte 9 * 8 * 1 = 72, +1 Break.
+    // 3 dice on parry = 9 > enemy fast 6: full block, no return damage, +1 Break.
     setDie(blockedState, 0, 'parry')
     setDie(blockedState, 1, 'parry')
     setDie(blockedState, 2, 'parry')
@@ -82,11 +82,11 @@ describe('dice combat (CBT-01)', () => {
     expect(previewDefense(blockedState, 'parry')).toMatchObject({
       correct: true,
       blocked: true,
-      riposteMin: 72,
-      riposteMax: 72,
+      riposteMin: 0,
+      riposteMax: 0,
     })
     expect(resolveRound(blockedState)).toBe(true)
-    expect(blockedState.enemy.hp).toBe(28)
+    expect(blockedState.enemy.hp).toBe(100)
     expect(blockedState.player.hp).toBe(100)
     expect(blockedState.breakMeter).toBe(1)
 
@@ -97,7 +97,7 @@ describe('dice combat (CBT-01)', () => {
     )
     manual(partialState)
     // One parry die = 3 <= enemy fast 6: net 3, damage 3 * 6 = 18,
-    // no riposte and no Break.
+    // no Break and no return damage.
     setDie(partialState, 0, 'parry')
     setDie(partialState, 1, 'recovery')
     setDie(partialState, 2, 'recovery')
@@ -205,12 +205,12 @@ describe('dice combat (CBT-01)', () => {
     )
     manual(state)
     state.breakMeter = 2
-    // 3 dice on parry = 9, riposte = 9 * 8 = 72 and Break reaches three.
+    // 3 dice on parry = 9, full block fills Break to three; no return damage.
     expect(setDie(state, 0, 'parry')).toBe(true)
     expect(setDie(state, 1, 'parry')).toBe(true)
     expect(setDie(state, 2, 'parry')).toBe(true)
     expect(resolveRound(state)).toBe(true)
-    expect(state.enemy.hp).toBe(928)
+    expect(state.enemy.hp).toBe(1000)
     expect(state.player.hp).toBe(500)
     expect(state.breakMeter).toBe(0)
     expect(state.stunPending).toBe(true)
@@ -229,7 +229,7 @@ describe('dice combat (CBT-01)', () => {
     expect(setDie(state, 2, 'fast')).toBe(true)
     expect(resolveRound(state)).toBe(true)
     // Enemy skips the turn; 9 * 8 = 72 doubled to 144.
-    expect(state.enemy.hp).toBe(784)
+    expect(state.enemy.hp).toBe(856)
     expect(state.player.hp).toBe(500)
     expect(state.doubleNextHit).toBe(false)
     expect(state.enemyStunned).toBe(false)
