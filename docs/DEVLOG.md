@@ -2336,3 +2336,51 @@ all-in суммы совпадают с видимыми кубами и пок�
 `src/view/MapScene.ts`, `src/view/TournamentScene.ts`, `vite.config.ts`, части
 `docs/tickets.md`/локалей/`balance.json`/`balance.ts`/`diceCombat.ts`) нужно
 аккуратно отделить при коммите `[CBT-02]`.
+
+---
+
+## CBT-03 — contest-защита, HP×5 и ребаланс
+
+**Дата/коммит.** 19.12.2026. Коммит `[CBT-03]`.
+
+**Что сделано.**
+- `src/engine/diceCombat.ts`: верная контра (`parry⊃fast`, `dodge⊃power`) больше не
+  обнуляет урон; формула `max(0, attackSum − defenseSum) × randomWeaponValue × matrix`.
+  Строгий полный блок (`defenseSum > attackSum`) даёт riposte и `+1 Break`; при
+  `defenseSum <= attackSum` — частичный урон `net` без riposte/Break; неверная контра
+  или отсутствие защиты — полный урон без вычитания. События `counter`/`attack` несут
+  `attackSum/net/blocked`, `hit` помечается `partial`; добавлено `previewDefense`
+  (диапазон частичного урона против intent, полный блок+riposte только выше верхней
+  границы атаки или при точной сумме после reveal/peek), `previewAttack` учитывает
+  контр-защиту, ×½ выносливости и ×2 Break.
+- `src/data/factionBalance.json`: все 60 `hp` переведены `×10 → ×5`; `atk/dmg`/
+  матрица не менялись.
+- `src/view/DiceDuelView.ts`, `MapScene.ts`, `src/locales/{ru,en}.json`: превью
+  защиты/атаки, флоатеры «Полный блок!», «Частично −N», riposte, Break; подсказка и
+  описания карт обновлены (RU/EN).
+- `src/engine/meta.ts`: `SAVE_VERSION 4 → 5` (старые HP×10-сейвы сбрасываются с
+  предупреждением); `pendingDuel` и resume-семантика сохранены.
+- `src/engine/diceCombat.test.ts` переписан под contest-семантику (строгий блок vs
+  частичное снижение, превью, отсутствие Break у частичной контры); `meta.test.ts`
+  обновлён на версию 5. Новых тестов не добавлялось.
+- `balance.json::dice`: `roundStaminaRegen 1 → 2`,
+  `enemySplitWeightsByDungeon["abyss-throne"] 38/29/21/12 → 44/30/19/7` (только
+  эти ключи; существующие пользовательские поля турнира сохранены).
+- Документация: `docs/combat-spec.md` §3.2, `docs/balance-report.md` §2/§13,
+  `docs/tickets.md` (CBT-03 DONE, очередь), этот DEVLOG.
+
+**Проверка.** `npx tsc --noEmit` — чисто; `npx vitest run` — 28 файлов / 339 тестов
+проходят. Симулятор `SIM_N=1000`, `SIM_GROUP=level`: до CBT-03 51.1 / 53.5 / 56.3%;
+после contest + HP×5 без ребаланса 31.4 / 32.0 / 39.4%; после regen=2 50.5 / 51.2 /
+63.7%; после весов abyss 50.5 / 51.2 / 51.5% — все в 40–60%.
+Ручная проверка (по договорённости): contest-блок/частичная контра/неверная контра,
+HP×5, превью и флоатеры, resume, RU/EN, сохранность layout CBT-02.
+
+**Что осталось неоднозначным.** (1) «net damage range» в превью защиты трактуется
+как эффективный урон после оружия/матрицы (как в атаке), а не сырая разность кубов;
+флоатер частичного урона показывает эффективный урон. (2) Старые сейвы не
+перенормируются, а сбрасываются по выбранному варианту «bump SAVE_VERSION with
+warning». (3) В `balance.json` для возврата 40–60% дополнительно к HP×5/contest
+поднят автореген до +2 и изменены только веса `abyss-throne`; стоимости/восстановление
+не трогались. (4) Чужие незакоммиченные правки в рабочем дереве сохранены и не
+включены в коммит CBT-03 (кроме необходимых пересекающихся строк).

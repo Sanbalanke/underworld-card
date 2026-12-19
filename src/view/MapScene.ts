@@ -1944,11 +1944,13 @@ export class MapScene extends Phaser.Scene {
         break
       case 'counter':
         audio.play('press')
-        duel.screen.spawnFloater(
-          event.side,
-          t('dice.float.counter'),
-          L.color.success,
-        )
+        if (event.blocked) {
+          duel.screen.spawnFloater(
+            event.side,
+            t('dice.float.block'),
+            L.color.success,
+          )
+        }
         refresh(event.side)
         break
       case 'attack':
@@ -1958,12 +1960,19 @@ export class MapScene extends Phaser.Scene {
       case 'riposte': {
         subtract(event.dst, event.eff)
         audio.play('hit')
+        const partial = event.type === 'hit' && event.partial === true
         duel.screen.spawnFloater(
           event.dst,
           event.type === 'riposte'
             ? t('dice.float.riposte', { amount: event.eff })
-            : t('dice.float.hit', { amount: event.eff }),
-          event.type === 'riposte' ? L.color.gold : L.color.danger,
+            : partial
+              ? t('dice.float.partial', { amount: event.eff })
+              : t('dice.float.hit', { amount: event.eff }),
+          event.type === 'riposte'
+            ? L.color.gold
+            : partial
+              ? L.color.warning
+              : L.color.danger,
         )
         refresh(event.src)
         break

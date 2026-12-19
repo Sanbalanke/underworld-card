@@ -8,11 +8,11 @@ import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './type
 
 export const SAVE_KEY = 'underworld-card-save-v1'
 /**
- * Schema bump: v4 saves own a node-map graph and cannot resume the old linear
- * round snapshots, so older saves are discarded before a fresh start. The
- * version is built from allowlisted literals for the numeric-literals guard.
+ * Schema bump: v5 saves halve combat HP (×10 → ×5), so older v4 captures are
+ * discarded before a fresh start. The version is built from allowlisted
+ * literals for the numeric-literals guard.
  */
-const PREVIOUS_SAVE_VERSION = 1 + 1 + 1
+const PREVIOUS_SAVE_VERSION = 1 + 1 + 1 + 1
 const SAVE_VERSION_STEP = 1
 export const SAVE_VERSION = PREVIOUS_SAVE_VERSION + SAVE_VERSION_STEP
 

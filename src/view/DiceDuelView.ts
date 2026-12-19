@@ -10,7 +10,7 @@ import {
   counters,
   enemyPower,
   previewAttack,
-  previewRiposte,
+  previewDefense,
   setDie,
   staminaShortage,
   type DiceActionId,
@@ -1504,13 +1504,15 @@ export class DiceDuelView {
   private previewText(action: DiceActionId): { text: string; color: number } {
     const state = this.state
     const sum = actionDice(state, 'player', action).reduce((a, b) => a + b, 0)
+    const numberRange = (min: number, max: number): string =>
+      min === max ? String(min) : `${min}–${max}`
     if (action === 'fast' || action === 'power') {
-      const preview = previewAttack(state, action)
-      if (preview.countered) {
-        return { text: t('dice.preview.countered'), color: L.color.danger }
-      }
       if (sum <= 0) {
         return { text: t('dice.preview.noDice'), color: L.color.dim }
+      }
+      const preview = previewAttack(state, action)
+      if (preview.countered) {
+        return { text: t('dice.preview.blocked'), color: L.color.danger }
       }
       return {
         text: t('dice.preview.pass', { min: preview.min, max: preview.max }),
@@ -1518,18 +1520,25 @@ export class DiceDuelView {
       }
     }
     if (action === 'parry' || action === 'dodge') {
-      const correct =
-        state.intent.attack !== null && counters(action, state.intent.attack)
-      if (!correct) {
+      const preview = previewDefense(state, action)
+      if (!preview.correct) {
         return { text: t('dice.preview.wrongCounter'), color: L.color.dim }
       }
-      if (sum <= 0) {
-        return { text: t('dice.preview.riposteEmpty'), color: L.color.success }
+      if (preview.blocked) {
+        return {
+          text: t('dice.preview.fullBlock', {
+            range: numberRange(preview.riposteMin, preview.riposteMax),
+          }),
+          color: L.color.success,
+        }
       }
-      const preview = previewRiposte(state, action)
+      const amount =
+        preview.netMin === preview.netMax
+          ? String(preview.netMin)
+          : `${preview.netMin}–${preview.netMax}`
       return {
-        text: t('dice.preview.riposte', { min: preview.min, max: preview.max }),
-        color: L.color.success,
+        text: t('dice.preview.partial', { amount }),
+        color: L.color.warning,
       }
     }
     if (action === 'recovery') {

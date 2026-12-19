@@ -128,7 +128,7 @@
     "diceCount": 3,
     "dieSides": 6,
     "maxStamina": 6,
-    "roundStaminaRegen": 1,
+    "roundStaminaRegen": 2,
     "cost": {
       "fast": 2,
       "power": 4,
@@ -152,7 +152,7 @@
     "enemySplitWeightsByDungeon": {
       "ashen-crypt": { "attackOnly": 32, "attackTwo": 31, "defenseTwo": 21, "defenseOnly": 16 },
       "sunken-temple": { "attackOnly": 40, "attackTwo": 28, "defenseTwo": 20, "defenseOnly": 12 },
-      "abyss-throne": { "attackOnly": 38, "attackTwo": 29, "defenseTwo": 21, "defenseOnly": 12 }
+      "abyss-throne": { "attackOnly": 44, "attackTwo": 30, "defenseTwo": 19, "defenseOnly": 7 }
     },
     "enemyLowHpRatio": 0.35,
     "enemyDefensiveShift": 25,

@@ -73,7 +73,7 @@ describe('meta save/load', () => {
     saveGame(state, storage)
 
     expect(SAVE_KEY).toBe('underworld-card-save-v1')
-    expect(SAVE_VERSION).toBe(4)
+    expect(SAVE_VERSION).toBe(5)
     expect(storage.data.has(SAVE_KEY)).toBe(true)
 
     const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
@@ -92,7 +92,7 @@ describe('meta save/load', () => {
     saveGame(state, storage)
 
     const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version: number }
-    expect(raw.version).toBe(4)
+    expect(raw.version).toBe(5)
 
     const loaded = loadGame(storage)
     expect(loaded.warning).toBeNull()

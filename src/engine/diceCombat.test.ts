@@ -3,6 +3,7 @@ import {
   advanceDiceRound,
   autoPlayDiceDuel,
   createDiceCombat,
+  previewDefense,
   resolveRound,
   setDie,
   type DiceCombatState,
@@ -66,22 +67,58 @@ describe('dice combat (CBT-01)', () => {
     expect(setDie(state, 2, 'dodge')).toBe(true)
   })
 
-  it('applies correct counter riposte, Break and full damage on wrong counter', () => {
-    const state = createDiceCombat(
+  it('applies contest counter: strict block with riposte/Break, partial reduction below attack', () => {
+    const blockedState = createDiceCombat(
       fighter({ hp: 100, maxHp: 100 }),
       fighter({ cardId: 'b', hp: 100, maxHp: 100, dmg: [6, 6] }),
       { seed: 3 },
     )
-    manual(state)
-    // 3 dice on parry = 9, riposte = 9 * 8 * matrix(warrior,warrior=1) = 72
-    setDie(state, 0, 'parry')
-    setDie(state, 1, 'parry')
-    setDie(state, 2, 'parry')
-    expect(resolveRound(state)).toBe(true)
-    // enemy fast attack countered; enemy takes riposte 72, player takes 0
-    expect(state.enemy.hp).toBe(28)
-    expect(state.player.hp).toBe(100)
-    expect(state.breakMeter).toBe(1)
+    manual(blockedState)
+    // 3 dice on parry = 9 > enemy fast 6: full block, riposte 9 * 8 * 1 = 72, +1 Break.
+    setDie(blockedState, 0, 'parry')
+    setDie(blockedState, 1, 'parry')
+    setDie(blockedState, 2, 'parry')
+    blockedState.peeked = true
+    expect(previewDefense(blockedState, 'parry')).toMatchObject({
+      correct: true,
+      blocked: true,
+      riposteMin: 72,
+      riposteMax: 72,
+    })
+    expect(resolveRound(blockedState)).toBe(true)
+    expect(blockedState.enemy.hp).toBe(28)
+    expect(blockedState.player.hp).toBe(100)
+    expect(blockedState.breakMeter).toBe(1)
+
+    const partialState = createDiceCombat(
+      fighter({ hp: 100, maxHp: 100 }),
+      fighter({ cardId: 'b', hp: 100, maxHp: 100, dmg: [6, 6] }),
+      { seed: 3 },
+    )
+    manual(partialState)
+    // One parry die = 3 <= enemy fast 6: net 3, damage 3 * 6 = 18,
+    // no riposte and no Break.
+    setDie(partialState, 0, 'parry')
+    setDie(partialState, 1, 'recovery')
+    setDie(partialState, 2, 'recovery')
+    partialState.peeked = true
+    expect(previewDefense(partialState, 'parry')).toMatchObject({
+      correct: true,
+      blocked: false,
+      netMin: 18,
+      netMax: 18,
+      riposteMin: 0,
+      riposteMax: 0,
+    })
+    expect(resolveRound(partialState)).toBe(true)
+    expect(partialState.player.hp).toBe(82)
+    expect(partialState.enemy.hp).toBe(100)
+    expect(partialState.breakMeter).toBe(0)
+    expect(
+      partialState.events.some(
+        (event) => event.type === 'hit' && event.partial === true,
+      ),
+    ).toBe(true)
   })
 
   it('deals full damage when the defense does not counter the attack', () => {

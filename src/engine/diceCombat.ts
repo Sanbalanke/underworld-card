@@ -103,9 +103,25 @@ export type DiceEvent =
   | { type: 'recovery'; side: Side; gain: number }
   | { type: 'stamina'; side: Side; value: number }
   | { type: 'ability'; side: Side; faction: Faction; active: boolean }
-  | { type: 'counter'; side: Side; action: DefenseActionId; attack: AttackActionId; sum: number }
-  | { type: 'attack'; side: Side; action: AttackActionId; sum: number; countered: boolean }
-  | { type: 'hit'; src: Side; dst: Side; dmg: number; eff: number }
+  | {
+      type: 'counter'
+      side: Side
+      action: DefenseActionId
+      attack: AttackActionId
+      sum: number
+      attackSum: number
+      net: number
+      blocked: boolean
+    }
+  | {
+      type: 'attack'
+      side: Side
+      action: AttackActionId
+      sum: number
+      countered: boolean
+      net?: number
+    }
+  | { type: 'hit'; src: Side; dst: Side; dmg: number; eff: number; partial?: boolean }
   | { type: 'riposte'; src: Side; dst: Side; dmg: number; eff: number }
   | { type: 'break'; side: Side; value: number }
   | { type: 'stun'; side: Side }
@@ -670,6 +686,7 @@ function applyPreparedDamage(
   dst: Side,
   rawDamage: number,
   kind: 'hit' | 'riposte',
+  partial = false,
 ): void {
   const damage = Math.max(0, Math.floor(rawDamage))
   const effective = Math.min(damage, Math.max(state[dst].hp, 0))
@@ -681,7 +698,14 @@ function applyPreparedDamage(
   state.events.push(
     kind === 'riposte'
       ? { type: 'riposte', src, dst, dmg: damage, eff: effective }
-      : { type: 'hit', src, dst, dmg: damage, eff: effective },
+      : {
+          type: 'hit',
+          src,
+          dst,
+          dmg: damage,
+          eff: effective,
+          ...(partial ? { partial: true } : {}),
+        },
   )
 
   const reflect = reflectDamage(effective, state.artifacts[dst])
@@ -743,12 +767,17 @@ function resolveAttack(
     counters(defenseAction, attackAction)
 
   if (canCounter && defenseAction) {
+    const net = Math.max(0, attackSum - defenseSum)
+    const blocked = defenseSum > attackSum
     state.events.push({
       type: 'counter',
       side: defender,
       action: defenseAction,
       attack: attackAction,
       sum: defenseSum,
+      attackSum,
+      net,
+      blocked,
     })
     state.events.push({
       type: 'attack',
@@ -756,51 +785,60 @@ function resolveAttack(
       action: attackAction,
       sum: attackSum,
       countered: true,
+      net,
     })
 
-    const doubled = defender === 'player' && state.doubleNextHit
-    let riposte =
-      defenseSum *
-      randomWeaponValue(state, defender) *
-      multiplier(state[defender].cls, state[attacker].cls)
-    riposte += hordeBonus(state, defender)
-    if (defender === 'player') {
-      riposte += ctx.plan.abilityBonus
-      if (doubled) {
-        riposte *= balance.dice.doubleHitMultiplier
-        state.doubleNextHit = false
-      }
-    }
-
-    applyPreparedDamage(state, defender, attacker, riposte, 'riposte')
-
-    if (defender === 'player') {
-      state.breakMeter += 1
-      state.events.push({ type: 'break', side: 'player', value: state.breakMeter })
-      if (state.breakMeter >= balance.dice.breakThreshold) {
-        state.breakMeter = 0
-        if (!state.dead.enemy) {
-          // The Break rewards apply to the following player hit, not to the
-          // riposte that triggered it.
-          state.stunPending = true
-          state.doubleNextHit = true
-          state.events.push({ type: 'stun', side: 'enemy' })
+    // Only a strict defense advantage is a full block: no damage, riposte and
+    // +1 Break. A correct counter with defenseSum <= attackSum only reduces the
+    // incoming damage to net; it grants no riposte and no Break.
+    if (blocked) {
+      const doubled = defender === 'player' && state.doubleNextHit
+      let riposte =
+        defenseSum *
+        randomWeaponValue(state, defender) *
+        multiplier(state[defender].cls, state[attacker].cls)
+      riposte += hordeBonus(state, defender)
+      if (defender === 'player') {
+        riposte += ctx.plan.abilityBonus
+        if (doubled) {
+          riposte *= balance.dice.doubleHitMultiplier
+          state.doubleNextHit = false
         }
       }
+
+      applyPreparedDamage(state, defender, attacker, riposte, 'riposte')
+
+      if (defender === 'player') {
+        state.breakMeter += 1
+        state.events.push({ type: 'break', side: 'player', value: state.breakMeter })
+        if (state.breakMeter >= balance.dice.breakThreshold) {
+          state.breakMeter = 0
+          if (!state.dead.enemy) {
+            // The Break rewards apply to the following player hit, not to the
+            // riposte that triggered it.
+            state.stunPending = true
+            state.doubleNextHit = true
+            state.events.push({ type: 'stun', side: 'enemy' })
+          }
+        }
+      }
+      return
     }
-    return
+  } else {
+    state.events.push({
+      type: 'attack',
+      side: attacker,
+      action: attackAction,
+      sum: attackSum,
+      countered: false,
+    })
   }
 
-  state.events.push({
-    type: 'attack',
-    side: attacker,
-    action: attackAction,
-    sum: attackSum,
-    countered: false,
-  })
-
+  // Wrong/missing defense takes full attackSum; a partial correct counter
+  // reduces the dice factor to net = attackSum - defenseSum.
+  const damageDice = canCounter ? Math.max(0, attackSum - defenseSum) : attackSum
   let damage =
-    attackSum *
+    damageDice *
     randomWeaponValue(state, attacker) *
     multiplier(state[attacker].cls, state[defender].cls)
   damage += hordeBonus(state, attacker)
@@ -816,7 +854,7 @@ function resolveAttack(
     }
   }
 
-  applyPreparedDamage(state, attacker, defender, damage, 'hit')
+  applyPreparedDamage(state, attacker, defender, damage, 'hit', canCounter)
 }
 
 function finishCombat(state: DiceCombatState, winner: Side): void {
@@ -990,44 +1028,141 @@ function statDamageRange(
   ]
 }
 
+export interface DefensePreview {
+  /** True when the selected defense card is the correct counter type. */
+  correct: boolean
+  /** True only when defenseSum is strictly above the attack bound. */
+  blocked: boolean
+  /** Net damage range that gets through (after weapon/matrix, before stamina/Break). */
+  netMin: number
+  netMax: number
+  /** Riposte damage range; non-zero only for a full block. */
+  riposteMin: number
+  riposteMax: number
+}
+
+/** Attack bound used by previews: exact after reveal/peek, otherwise the intent range. */
+function intentAttackBounds(state: DiceCombatState): [number, number] {
+  if (!state.intent.attack) return [0, 0]
+  if (state.revealed || state.peeked) {
+    const exact = enemyPower(state, 'attack')
+    return [exact, exact]
+  }
+  return state.intent.attackRange ?? [0, 0]
+}
+
+/** Defense bound used by previews: exact after reveal/peek, otherwise the intent range. */
+function intentDefenseBounds(state: DiceCombatState): [number, number] {
+  if (!state.intent.defense) return [0, 0]
+  if (state.revealed || state.peeked) {
+    const exact = enemyPower(state, 'defense')
+    return [exact, exact]
+  }
+  return state.intent.defenseRange ?? [0, 0]
+}
+
 /**
- * Live preview for a player attack card given the visible enemy intent.
- * `countered` is true when the enemy intent carries the matching defense.
+ * Live effective preview for a player attack card. The single range already
+ * includes enemy contest defense (net = attackSum - defenseSum when the enemy
+ * defense card is the correct counter), stamina ×½ and Break ×2. `countered`
+ * means the enemy defense fully blocks the attack across the visible range.
  */
 export function previewAttack(
   state: DiceCombatState,
   action: AttackActionId,
 ): DamagePreview {
-  if (state.intent.defense && counters(state.intent.defense, action)) {
-    return { countered: true, min: 0, max: 0 }
-  }
   const sum = actionSum(state, 'player', action)
   if (sum <= 0) return { countered: false, min: 0, max: 0 }
-  const [baseMin, baseMax] = statDamageRange(state, 'player', 'enemy', sum)
   const penalty = staminaShortage(state) ? balance.dice.attackPenaltyMultiplier : 1
   const double = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
   const factor = penalty * double
+  const enemyDefense = state.intent.defense
+  const enemyCounters = enemyDefense !== null && counters(enemyDefense, action)
+
+  if (!enemyCounters) {
+    const [baseMin, baseMax] = statDamageRange(state, 'player', 'enemy', sum)
+    return {
+      countered: false,
+      min: Math.floor(baseMin * factor),
+      max: Math.floor(baseMax * factor),
+    }
+  }
+
+  const [defLo, defHi] = intentDefenseBounds(state)
+  const netLo = Math.max(0, sum - defHi)
+  const netHi = Math.max(0, sum - defLo)
+  const minBase = statDamageRange(state, 'player', 'enemy', netLo)[0]
+  const maxBase = statDamageRange(state, 'player', 'enemy', netHi)[1]
+  if (netHi <= 0 && minBase <= 0) return { countered: true, min: 0, max: 0 }
   return {
     countered: false,
-    min: Math.floor(baseMin * factor),
-    max: Math.floor(baseMax * factor),
+    min: Math.floor(minBase * factor),
+    max: Math.floor(maxBase * factor),
   }
 }
 
-/** Live preview for a player defense card's riposte if the counter is right. */
+/**
+ * Live preview for a player defense card: raw net range against the enemy
+ * attack intent, and a full-block riposte range only when defenseSum is
+ * strictly above the visible attack upper bound (or the exact value).
+ */
+export function previewDefense(
+  state: DiceCombatState,
+  action: DefenseActionId,
+): DefensePreview {
+  const enemyAttack = state.intent.attack
+  const correct = enemyAttack !== null && counters(action, enemyAttack)
+  if (!correct) {
+    return {
+      correct: false,
+      blocked: false,
+      netMin: 0,
+      netMax: 0,
+      riposteMin: 0,
+      riposteMax: 0,
+    }
+  }
+  const defenseSum = actionSum(state, 'player', action)
+  const [attackLo, attackHi] = intentAttackBounds(state)
+  const netLo = Math.max(0, attackLo - defenseSum)
+  const netHi = Math.max(0, attackHi - defenseSum)
+  const netMin = statDamageRange(state, 'enemy', 'player', netLo)[0]
+  const netMax = statDamageRange(state, 'enemy', 'player', netHi)[1]
+  const blocked = defenseSum > attackHi
+
+  let riposteMin = 0
+  let riposteMax = 0
+  if (blocked && defenseSum > 0) {
+    const [min, max] = statDamageRange(state, 'player', 'enemy', defenseSum)
+    const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
+    riposteMin = Math.floor(min * factor)
+    riposteMax = Math.floor(max * factor)
+  }
+
+  return {
+    correct: true,
+    blocked,
+    netMin,
+    netMax,
+    riposteMin,
+    riposteMax,
+  }
+}
+
+/** Live preview for a player defense card's riposte if it is a full block. */
 export function previewRiposte(
   state: DiceCombatState,
   action: DefenseActionId,
 ): DamagePreview {
-  const enemyAttack = state.intent.attack
-  const correct = enemyAttack !== null && counters(action, enemyAttack)
-  const sum = actionSum(state, 'player', action)
-  if (!correct || sum <= 0) {
+  const preview = previewDefense(state, action)
+  if (!preview.correct || !preview.blocked) {
     return { countered: false, min: 0, max: 0 }
   }
-  const [min, max] = statDamageRange(state, 'player', 'enemy', sum)
-  const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
-  return { countered: true, min: min * factor, max: max * factor }
+  return {
+    countered: true,
+    min: preview.riposteMin,
+    max: preview.riposteMax,
+  }
 }
 
 /** Simple deterministic policy used by the balance simulation and smoke tests. */
