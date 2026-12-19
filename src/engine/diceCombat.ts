@@ -363,9 +363,50 @@ function otherActionInSameSlot(action: DiceActionId): DiceActionId | null {
   return null
 }
 
+function placementCost(
+  placement: (DiceActionId | null)[],
+  skipIndex: number | null = null,
+): number {
+  const actions = new Set<DiceActionId>()
+  placement.forEach((action, index) => {
+    if (index !== skipIndex && action !== null) actions.add(action)
+  })
+  let total = 0
+  for (const action of actions) total += balance.dice.cost[action]
+  return total
+}
+
+function hasPlacedAction(
+  placement: (DiceActionId | null)[],
+  action: DiceActionId,
+  skipIndex: number | null = null,
+): boolean {
+  return placement.some(
+    (entry, index) => index !== skipIndex && entry === action,
+  )
+}
+
 /**
- * Places (or returns to tray) a player die. Handles slot limits, focus
- * sacrifice/reroll, and locks focus dice until the round ends.
+ * Hard stamina gate (CBT-04): a card is available only if placing/moving the
+ * die there keeps the total cost of distinct action cards within current
+ * stamina. Moving the just-selected die frees its previous card cost.
+ */
+export function actionAffordable(
+  state: DiceCombatState,
+  action: DiceActionId,
+  dieIndex: number | null = null,
+): boolean {
+  const cost = balance.dice.cost[action]
+  if (cost === 0) return true
+  const placement = state.playerPlacement
+  const committed = placementCost(placement, dieIndex)
+  const alreadyPlaced = hasPlacedAction(placement, action, dieIndex)
+  return committed + (alreadyPlaced ? 0 : cost) <= state.stamina
+}
+
+/**
+ * Places (or returns to tray) a player die. Handles slot limits, hard stamina
+ * gate, focus sacrifice/reroll, and locks focus dice until the round ends.
  */
 export function setDie(
   state: DiceCombatState,
@@ -386,6 +427,8 @@ export function setDie(
 
   // Ability is locked without an active faction banner and rejects dice.
   if (actionId === 'ability' && !abilityAvailable(state)) return false
+  // Hard gate: unaffordable cards reject drag/click placements.
+  if (!actionAffordable(state, actionId, dieIndex)) return false
 
   if (isFocusAction(actionId)) {
     if (state.focusUsed !== null) return false
@@ -442,6 +485,18 @@ function pickEnemyDefense(state: DiceCombatState): DefenseActionId {
   return nextRandom(state) < COIN_FLIP_THRESHOLD ? 'parry' : 'dodge'
 }
 
+function enemyPlanCost(
+  attack: AttackActionId | null,
+  defense: DefenseActionId | null,
+  attackCount: number,
+): number {
+  const cfg = balance.dice
+  let total = 0
+  if (attack && attackCount > 0) total += cfg.cost[attack]
+  if (defense && attackCount < cfg.diceCount) total += cfg.cost[defense]
+  return total
+}
+
 function planEnemy(state: DiceCombatState): void {
   const cfg = balance.dice
   const weights = state.enemySplitWeights
@@ -480,8 +535,52 @@ function planEnemy(state: DiceCombatState): void {
     hasDefense = true
   }
 
-  const attack = hasAttack ? pickEnemyAttack(state) : null
-  const defense = hasDefense ? pickEnemyDefense(state) : null
+  let attack = hasAttack ? pickEnemyAttack(state) : null
+  let defense = hasDefense ? pickEnemyDefense(state) : null
+
+  // Enemy has no separate stamina meter (spec §3.2); it plans within the same
+  // per-round stamina budget as the player and never picks unaffordable cards.
+  const budget = state.maxStamina
+  if (enemyPlanCost(attack, defense, attackCount) > budget) {
+    const originalAttackCount = attackCount
+    const attackOptions: (AttackActionId | null)[] = hasAttack
+      ? [attack, attack === 'fast' ? 'power' : 'fast', null]
+      : [null]
+    const defenseOptions: (DefenseActionId | null)[] = hasDefense
+      ? [defense, null]
+      : [null]
+    let chosenAttack: AttackActionId | null = null
+    let chosenDefense: DefenseActionId | null = null
+    let chosenAttackCount = 0
+    search: for (const candidateAttack of attackOptions) {
+      for (const candidateDefense of defenseOptions) {
+        const candidateCount =
+          candidateAttack === null
+            ? 0
+            : candidateDefense === null
+              ? cfg.diceCount
+              : originalAttackCount
+        if (
+          enemyPlanCost(
+            candidateAttack,
+            candidateDefense,
+            candidateCount,
+          ) <= budget
+        ) {
+          chosenAttack = candidateAttack
+          chosenDefense = candidateDefense
+          chosenAttackCount = candidateCount
+          break search
+        }
+      }
+    }
+    attack = chosenAttack
+    defense = chosenDefense
+    attackCount = chosenAttackCount
+    hasAttack = attack !== null
+    hasDefense = defense !== null
+  }
+
   const order = sortedIndicesDesc(state.enemyDice)
   const placement = emptyPlacement()
 
@@ -519,10 +618,6 @@ function planEnemy(state: DiceCombatState): void {
 
 function startRound(state: DiceCombatState): void {
   state.round += 1
-  const regen = balance.dice.roundStaminaRegen
-  if (regen > 0) {
-    state.stamina = Math.min(state.maxStamina, state.stamina + regen)
-  }
   state.phase = 'planning'
   state.revealed = false
   state.focusUsed = null
@@ -734,7 +829,6 @@ interface RoundPlan {
   playerDefense: DefenseActionId | null
   enemyAttack: AttackActionId | null
   enemyDefense: DefenseActionId | null
-  attackPenalty: boolean
   abilityActive: boolean
   abilityBonus: number
 }
@@ -828,9 +922,6 @@ function resolveAttack(
 
   if (attacker === 'player') {
     damage += ctx.plan.abilityBonus
-    if (ctx.plan.attackPenalty) {
-      damage *= balance.dice.attackPenaltyMultiplier
-    }
     if (state.doubleNextHit) {
       damage *= balance.dice.doubleHitMultiplier
       state.doubleNextHit = false
@@ -899,15 +990,8 @@ export function resolveRound(state: DiceCombatState): boolean {
     totalCost += balance.dice.cost[action]
   }
   const hasAbility = playerActions.includes('ability')
-  let attackPenalty = false
-  let abilityActive = hasAbility
-  if (state.stamina >= totalCost) {
-    state.stamina -= totalCost
-  } else {
-    state.stamina = 0
-    if (playerAttack) attackPenalty = true
-    if (hasAbility) abilityActive = false
-  }
+  const abilityActive = hasAbility
+  state.stamina = Math.max(0, state.stamina - totalCost)
   state.events.push({ type: 'stamina', side: 'player', value: state.stamina })
 
   let abilityBonus = 0
@@ -933,7 +1017,6 @@ export function resolveRound(state: DiceCombatState): boolean {
       playerDefense,
       enemyAttack,
       enemyDefense,
-      attackPenalty,
       abilityActive,
       abilityBonus,
     },
@@ -978,21 +1061,6 @@ export interface DamagePreview {
   countered: boolean
   min: number
   max: number
-}
-
-/** True when the current placement cannot pay all action costs this round. */
-export function staminaShortage(state: DiceCombatState): boolean {
-  const recoveryCount = actionDice(state, 'player', 'recovery').length
-  const recoveryGain = balance.dice.recoveryGain[recoveryCount - 1] ?? 0
-  const available = Math.min(
-    state.maxStamina,
-    state.stamina + recoveryGain,
-  )
-  let totalCost = 0
-  for (const action of actionsWithDice(state.playerPlacement)) {
-    totalCost += balance.dice.cost[action]
-  }
-  return totalCost > available
 }
 
 function statDamageRange(
@@ -1047,8 +1115,8 @@ function intentDefenseBounds(state: DiceCombatState): [number, number] {
 /**
  * Live effective preview for a player attack card. The single range already
  * includes enemy contest defense (net = attackSum - defenseSum when the enemy
- * defense card is the correct counter), stamina ×½ and Break ×2. `countered`
- * means the enemy defense fully blocks the attack across the visible range.
+ * defense card is the correct counter) and Break ×2. `countered` means the
+ * enemy defense fully blocks the attack across the visible range.
  */
 export function previewAttack(
   state: DiceCombatState,
@@ -1056,9 +1124,7 @@ export function previewAttack(
 ): DamagePreview {
   const sum = actionSum(state, 'player', action)
   if (sum <= 0) return { countered: false, min: 0, max: 0 }
-  const penalty = staminaShortage(state) ? balance.dice.attackPenaltyMultiplier : 1
-  const double = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
-  const factor = penalty * double
+  const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
   const enemyDefense = state.intent.defense
   const enemyCounters = enemyDefense !== null && counters(enemyDefense, action)
 
@@ -1150,56 +1216,50 @@ export function autoPlacePlayer(state: DiceCombatState): void {
     intent.attack && !state.enemyStunned ? COUNTER_ACTION[intent.attack] : null
 
   // Pick the attack type that the visible enemy defense does not counter.
-  const attack: AttackActionId = intent.defense
+  const preferredAttack: AttackActionId = intent.defense
     ? ATTACK_AGAINST_DEFENSE[intent.defense]
     : 'power'
+  const alternateAttack: AttackActionId =
+    preferredAttack === 'fast' ? 'power' : 'fast'
 
-  const defenseCost = correctDefense ? cfg.cost[correctDefense] : 0
-  const attackCost = cfg.cost[attack]
-  const canAffordBoth =
-    correctDefense !== null && state.stamina >= defenseCost + attackCost
-  const useDefense = canAffordBoth
-
-  // When a round cannot pay for defense+attack, the greedy player skips the
-  // counter (accepting the hit) and spends dice on recovery to keep attacking.
-  let recoveryDice = 0
-  let stamina = state.stamina
-  const defenseDice = useDefense ? 1 : 0
-  const maxRecovery = Math.max(0, cfg.diceCount - defenseDice - 1)
-  while (stamina < attackCost && recoveryDice < maxRecovery) {
-    recoveryDice += 1
-    stamina += cfg.recoveryGain[recoveryDice - 1] ?? 0
+  // Respect the hard stamina gate: never plan a card above current stamina.
+  let attack: AttackActionId | null = null
+  if (cfg.cost[preferredAttack] <= state.stamina) {
+    attack = preferredAttack
+  } else if (cfg.cost[alternateAttack] <= state.stamina) {
+    attack = alternateAttack
   }
 
-  let attackDice = cfg.diceCount - defenseDice - recoveryDice
-  if (attackDice < 1) attackDice = 1
+  const useDefense =
+    attack !== null &&
+    correctDefense !== null &&
+    cfg.cost[attack] + cfg.cost[correctDefense] <= state.stamina
 
   const order = sortedIndicesDesc(state.playerDice)
   let cursor = 0
-  for (let i = 0; i < attackDice && cursor < order.length; i += 1) {
-    const dieIndex = order[cursor]
-    cursor += 1
-    if (dieIndex !== undefined) setDie(state, dieIndex, attack)
-  }
-  if (useDefense && correctDefense) {
-    const dieIndex = order[cursor]
-    cursor += 1
-    if (dieIndex !== undefined) setDie(state, dieIndex, correctDefense)
-  }
-  for (let i = 0; i < recoveryDice && cursor < order.length; i += 1) {
-    const dieIndex = order[cursor]
-    cursor += 1
-    if (dieIndex !== undefined) setDie(state, dieIndex, 'recovery')
-  }
-  // Fill any leftovers into the attack card.
-  while (cursor < order.length) {
-    const dieIndex = order[cursor]
-    cursor += 1
-    if (dieIndex !== undefined) {
-      if (!setDie(state, dieIndex, attack)) {
+  const place = (action: DiceActionId, count: number): void => {
+    for (let i = 0; i < count && cursor < order.length; i += 1) {
+      const dieIndex = order[cursor]
+      cursor += 1
+      if (dieIndex === undefined) continue
+      if (!setDie(state, dieIndex, action)) {
         setDie(state, dieIndex, 'recovery')
       }
     }
+  }
+
+  if (attack === null) {
+    place('recovery', cfg.diceCount)
+    return
+  }
+  const defenseDice = useDefense ? 1 : 0
+  place(attack, cfg.diceCount - defenseDice)
+  if (useDefense && correctDefense) place(correctDefense, 1)
+  // Fill any leftovers into recovery (cost 0, always available).
+  while (cursor < order.length) {
+    const dieIndex = order[cursor]
+    cursor += 1
+    if (dieIndex !== undefined) setDie(state, dieIndex, 'recovery')
   }
 }
 

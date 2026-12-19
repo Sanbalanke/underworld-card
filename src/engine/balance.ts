@@ -211,8 +211,6 @@ export interface DiceConfig {
   diceCount: number
   dieSides: number
   maxStamina: number
-  /** Automatic stamina restored at the start of every round (CBT-02). */
-  roundStaminaRegen: number
   cost: {
     fast: number
     power: number
@@ -225,7 +223,6 @@ export interface DiceConfig {
   }
   recoveryGain: number[]
   breakThreshold: number
-  attackPenaltyMultiplier: number
   doubleHitMultiplier: number
   enemySplitWeights: DiceSplitWeights
   /** Optional per-dungeon overrides keyed by dungeon id (balance.json). */

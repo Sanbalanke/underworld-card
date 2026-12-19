@@ -139,23 +139,22 @@ describe('dice combat (CBT-01)', () => {
     expect(state.breakMeter).toBe(0)
   })
 
-  it('recovers stamina before paying costs and halves attacks when short', () => {
-    const state = createDiceCombat(fighter({ hp: 1000, maxHp: 1000 }), fighter({ cardId: 'b', hp: 1000, maxHp: 1000, dmg: [1, 1] }), { seed: 5 })
+  it('recovers stamina before costs, gates unaffordable cards and never halves attacks', () => {
+    const state = createDiceCombat(fighter({ hp: 1000, maxHp: 1000 }), fighter({ cardId: 'b', hp: 1000, maxHp: 1000, dmg: [8, 8] }), { seed: 5 })
     manual(state)
     state.enemyPlacement = [null, null, null]
     state.intent.attack = null
     state.intent.attackRange = null
     state.intent.attackSum = 0
     state.stamina = 5
-    // 2 dice recovery (+3) + 1 die fast (cost 2): 5+3-2 = 6
+    // 2 dice recovery (+3) + 1 die fast (cost 3): 5+3 caps at 6, then pays 3 = 3
     setDie(state, 0, 'recovery')
     setDie(state, 1, 'recovery')
     setDie(state, 2, 'fast')
     resolveRound(state)
-    // max stamina caps recovery at 6 before paying the fast attack cost 2
-    expect(state.stamina).toBe(4)
+    expect(state.stamina).toBe(3)
 
-    // advance to next round for stamina shortage check
+    // advance to next round for the hard stamina gate check
     state.phase = 'planning'
     state.playerPlacement = [null, null, null]
     state.focusUsed = null
@@ -165,13 +164,30 @@ describe('dice combat (CBT-01)', () => {
     state.intent.attack = null
     state.intent.attackRange = null
     state.intent.attackSum = 0
-    const hpBefore = state.enemy.hp
-    // 3 dice on power (cost 3) with 0 stamina -> damage halved: 12*8*1=96 -> 48
-    setDie(state, 0, 'power')
-    setDie(state, 1, 'power')
-    setDie(state, 2, 'power')
+    // Power (cost 4) is rejected at 0 stamina; zero-cost recovery still works.
+    expect(setDie(state, 0, 'power')).toBe(false)
+    expect(setDie(state, 0, 'recovery')).toBe(true)
+    expect(setDie(state, 1, 'recovery')).toBe(true)
+    expect(setDie(state, 2, 'recovery')).toBe(true)
     resolveRound(state)
-    expect(hpBefore - state.enemy.hp).toBe(48)
+    expect(state.stamina).toBe(5)
+
+    // With enough stamina, attacks deal full damage (no ×½ penalty).
+    state.phase = 'planning'
+    state.playerPlacement = [null, null, null]
+    state.focusUsed = null
+    state.stamina = 4
+    state.playerDice = [4, 4, 4]
+    state.enemyPlacement = [null, null, null]
+    state.intent.attack = null
+    state.intent.attackRange = null
+    state.intent.attackSum = 0
+    const hpBefore = state.enemy.hp
+    expect(setDie(state, 0, 'power')).toBe(true)
+    expect(setDie(state, 1, 'power')).toBe(true)
+    expect(setDie(state, 2, 'power')).toBe(true)
+    resolveRound(state)
+    expect(hpBefore - state.enemy.hp).toBe(96)
     expect(state.stamina).toBe(0)
   })
 

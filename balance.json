@@ -130,9 +130,8 @@
     "diceCount": 3,
     "dieSides": 6,
     "maxStamina": 6,
-    "roundStaminaRegen": 1,
     "cost": {
-      "fast": 2,
+      "fast": 3,
       "power": 4,
       "parry": 2,
       "dodge": 2,
@@ -143,7 +142,6 @@
     },
     "recoveryGain": [1, 3, 5],
     "breakThreshold": 3,
-    "attackPenaltyMultiplier": 0.5,
     "doubleHitMultiplier": 2,
     "enemySplitWeights": {
       "attackOnly": 35,

@@ -5,6 +5,7 @@ import {
   ACTION_SLOT,
   DICE_ACTIONS,
   abilityAvailable,
+  actionAffordable,
   actionDice,
   canConfirm,
   counters,
@@ -12,7 +13,6 @@ import {
   previewAttack,
   previewDefense,
   setDie,
-  staminaShortage,
   type DiceActionId,
   type DiceCombatState,
 } from '../engine/diceCombat.ts'
@@ -77,7 +77,6 @@ const CONTROL_Y = {
   title: CONTROL_CARD.y + 26,
   staminaLabel: CONTROL_CARD.y + 52,
   staminaBar: CONTROL_CARD.y + 64,
-  shortageBadge: CONTROL_CARD.y + 98,
   breakLabel: CONTROL_CARD.y + 124,
   breakBar: CONTROL_CARD.y + 136,
   doubleHit: CONTROL_CARD.y + 170,
@@ -957,7 +956,6 @@ export class DiceDuelView {
     const cx = CONTROL_CARD.x
     const w = CONTROL_CARD.w
     const innerX = cx + 16
-    const innerRight = cx + w - 16
     const centerX = cx + w / 2
 
     const trayBg = scene.add.graphics()
@@ -1006,23 +1004,6 @@ export class DiceDuelView {
         )
         .setOrigin(0, 0.5),
     )
-    const regen = balance.dice.roundStaminaRegen
-    if (regen > 0) {
-      this.controlContainer.add(
-        scene.add
-          .text(
-            innerRight,
-            CONTROL_Y.staminaLabel,
-            t('dice.regenShort', { value: regen }),
-            {
-              fontFamily: L.family.sans,
-              fontSize: L.font.tiny,
-              color: colorToCss(L.color.xp),
-            },
-          )
-          .setOrigin(1, 0.5),
-      )
-    }
     const stG = scene.add.graphics()
     const segGap = 4
     const segW =
@@ -1036,39 +1017,6 @@ export class DiceDuelView {
       stG.strokeRoundedRect(px, CONTROL_Y.staminaBar, segW, 18, 5)
     }
     this.controlContainer.add(stG)
-
-    if (staminaShortage(state)) {
-      const badgeW = 220
-      const badgeH = 22
-      const by = CONTROL_Y.shortageBadge
-      const bg = scene.add.graphics()
-      bg.fillStyle(L.color.danger, 0.16)
-      bg.fillRoundedRect(
-        centerX - badgeW / 2,
-        by - badgeH / 2,
-        badgeW,
-        badgeH,
-        8,
-      )
-      bg.lineStyle(1.5, L.color.danger, 0.9)
-      bg.strokeRoundedRect(
-        centerX - badgeW / 2,
-        by - badgeH / 2,
-        badgeW,
-        badgeH,
-        8,
-      )
-      this.controlContainer.add(bg)
-      this.controlContainer.add(
-        scene.add
-          .text(centerX, by, t('dice.staminaShort'), {
-            fontFamily: L.family.sans,
-            fontSize: L.font.tiny,
-            color: colorToCss(L.color.danger),
-          })
-          .setOrigin(0.5),
-      )
-    }
 
     const threshold = balance.dice.breakThreshold
     this.controlContainer.add(
@@ -1323,12 +1271,16 @@ export class DiceDuelView {
       const hasDice = placed.length > 0
       const abilityDisabled =
         action === 'ability' && !abilityAvailable(state)
+      const staminaDisabled =
+        state.phase === 'planning' &&
+        !actionAffordable(state, action, this.selectedDie)
+      const disabled = abilityDisabled || staminaDisabled
       const correctCounter =
         (action === 'parry' || action === 'dodge') &&
         state.intent.attack !== null &&
         counters(action, state.intent.attack)
       const g = scene.add.graphics()
-      if (abilityDisabled) {
+      if (disabled) {
         g.fillStyle(L.color.surface, 1)
         g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
         g.fillStyle(L.color.mute, 0.1)
@@ -1354,7 +1306,7 @@ export class DiceDuelView {
       }
       this.cardsContainer.add(g)
 
-      const titleColor = abilityDisabled
+      const titleColor = disabled
         ? L.color.mute
         : correctCounter
           ? L.color.success
@@ -1372,7 +1324,7 @@ export class DiceDuelView {
         .text(x + 12, 54, t(`dice.slotLabel.${slot}`), {
           fontFamily: L.family.sans,
           fontSize: CARD_SLOT_FONT,
-          color: colorToCss(abilityDisabled ? L.color.mute : color),
+          color: colorToCss(disabled ? L.color.mute : color),
         })
         .setOrigin(0, 0.5)
       this.cardsContainer.add(slotLabel)
@@ -1385,7 +1337,7 @@ export class DiceDuelView {
           fontFamily: L.family.sans,
           fontSize: CARD_SLOT_FONT,
           color: colorToCss(
-            abilityDisabled ? L.color.mute : cost > 0 ? L.color.xp : L.color.dim,
+            disabled ? L.color.mute : cost > 0 ? L.color.xp : L.color.dim,
           ),
         })
         .setOrigin(1, 0.5)
@@ -1395,7 +1347,7 @@ export class DiceDuelView {
         .text(x + CARD_W / 2, 76, t(`dice.desc.${action}`), {
           fontFamily: L.family.sans,
           fontSize: CARD_DESC_FONT,
-          color: colorToCss(abilityDisabled ? L.color.mute : L.color.dim),
+          color: colorToCss(disabled ? L.color.mute : L.color.dim),
           align: 'center',
           wordWrap: { width: CARD_W - 24, useAdvancedWrap: true },
         })
@@ -1419,7 +1371,7 @@ export class DiceDuelView {
           .zone(x + CARD_W / 2, CARD_H / 2, CARD_W, CARD_H)
           .setOrigin(0.5)
           .setInteractive()
-        zone.input!.cursor = abilityDisabled
+        zone.input!.cursor = disabled
           ? 'not-allowed'
           : this.selectedDie !== null
             ? 'pointer'
@@ -1504,6 +1456,17 @@ export class DiceDuelView {
   private previewText(action: DiceActionId): { text: string; color: number } {
     const state = this.state
     const sum = actionDice(state, 'player', action).reduce((a, b) => a + b, 0)
+    const cost = balance.dice.cost[action]
+    if (
+      state.phase === 'planning' &&
+      cost > 0 &&
+      !actionAffordable(state, action, this.selectedDie)
+    ) {
+      return {
+        text: t('dice.preview.lowStamina', { cost }),
+        color: L.color.mute,
+      }
+    }
     if (action === 'fast' || action === 'power') {
       if (sum <= 0) {
         return { text: t('dice.preview.noDice'), color: L.color.dim }
