@@ -192,6 +192,11 @@ function hasTrait(state: DiceCombatState, side: Side, faction: Faction): boolean
   return state.traits[side].includes(faction)
 }
 
+/** True when the player's faction trait is active (faction banner, TR-01). */
+export function abilityAvailable(state: DiceCombatState): boolean {
+  return hasTrait(state, 'player', state.player.faction)
+}
+
 function suppressAll(state: DiceCombatState, side: Side): void {
   for (const faction of state.traits[side]) {
     state.events.push({ type: 'suppress', side, faction })
@@ -363,6 +368,9 @@ export function setDie(
     return true
   }
 
+  // Ability is locked without an active faction banner and rejects dice.
+  if (actionId === 'ability' && !abilityAvailable(state)) return false
+
   if (isFocusAction(actionId)) {
     if (state.focusUsed !== null) return false
     state.playerPlacement[dieIndex] = actionId
@@ -408,18 +416,6 @@ function sortedIndicesDesc(dice: number[]): number[] {
     .map((value, index) => ({ value, index }))
     .sort((a, b) => b.value - a.value || a.index - b.index)
     .map((entry) => entry.index)
-}
-
-function rangeFor(
-  dice: number[],
-  hasAttack: boolean,
-  hasDefense: boolean,
-): [number, number] | null {
-  if (!hasAttack && !hasDefense) return null
-  const min = Math.min(...dice)
-  const sum = dice.reduce((total, value) => total + value, 0)
-  if (hasAttack && hasDefense) return [min, sum - min]
-  return [min, sum]
 }
 
 function pickEnemyAttack(state: DiceCombatState): AttackActionId {
@@ -482,26 +478,35 @@ function planEnemy(state: DiceCombatState): void {
   })
 
   state.enemyPlacement = placement
+  const attackSum = attack ? actionSum(state, 'enemy', attack) : 0
+  const defenseSum = defense ? actionSum(state, 'enemy', defense) : 0
+  const split = hasAttack && hasDefense
+  const totalSum = state.enemyDice.reduce((total, value) => total + value, 0)
+  const spread = cfg.telegraphSpread
+  // All-in (a single card) is fully determined by the visible dice, so its
+  // telegraph is exact. A hidden split is bracketed ±spread around the real
+  // sum; peek/reveal later replaces it with the exact value in the view.
+  const bracket = (sum: number): [number, number] => {
+    if (!split) return [sum, sum]
+    return [Math.max(0, sum - spread), Math.min(totalSum, sum + spread)]
+  }
   state.intent = {
     attack,
     defense,
-    attackRange: rangeFor(state.enemyDice, hasAttack, false),
-    defenseRange: rangeFor(state.enemyDice, false, hasDefense),
-    attackSum: attack ? actionSum(state, 'enemy', attack) : 0,
-    defenseSum: defense ? actionSum(state, 'enemy', defense) : 0,
+    attackRange: hasAttack ? bracket(attackSum) : null,
+    defenseRange: hasDefense ? bracket(defenseSum) : null,
+    attackSum,
+    defenseSum,
     stunned: false,
-  }
-  if (hasAttack && hasDefense) {
-    // When both cards are present the hidden split gives at most two dice
-    // to either card, so tighten both bounds to the two-dice range.
-    const range = rangeFor(state.enemyDice, true, true)
-    state.intent.attackRange = range
-    state.intent.defenseRange = range
   }
 }
 
 function startRound(state: DiceCombatState): void {
   state.round += 1
+  const regen = balance.dice.roundStaminaRegen
+  if (regen > 0) {
+    state.stamina = Math.min(state.maxStamina, state.stamina + regen)
+  }
   state.phase = 'planning'
   state.revealed = false
   state.focusUsed = null
@@ -954,6 +959,21 @@ export interface DamagePreview {
   max: number
 }
 
+/** True when the current placement cannot pay all action costs this round. */
+export function staminaShortage(state: DiceCombatState): boolean {
+  const recoveryCount = actionDice(state, 'player', 'recovery').length
+  const recoveryGain = balance.dice.recoveryGain[recoveryCount - 1] ?? 0
+  const available = Math.min(
+    state.maxStamina,
+    state.stamina + recoveryGain,
+  )
+  let totalCost = 0
+  for (const action of actionsWithDice(state.playerPlacement)) {
+    totalCost += balance.dice.cost[action]
+  }
+  return totalCost > available
+}
+
 function statDamageRange(
   state: DiceCombatState,
   src: Side,
@@ -983,9 +1003,15 @@ export function previewAttack(
   }
   const sum = actionSum(state, 'player', action)
   if (sum <= 0) return { countered: false, min: 0, max: 0 }
-  const [min, max] = statDamageRange(state, 'player', 'enemy', sum)
-  const factor = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
-  return { countered: false, min: min * factor, max: max * factor }
+  const [baseMin, baseMax] = statDamageRange(state, 'player', 'enemy', sum)
+  const penalty = staminaShortage(state) ? balance.dice.attackPenaltyMultiplier : 1
+  const double = state.doubleNextHit ? balance.dice.doubleHitMultiplier : 1
+  const factor = penalty * double
+  return {
+    countered: false,
+    min: Math.floor(baseMin * factor),
+    max: Math.floor(baseMax * factor),
+  }
 }
 
 /** Live preview for a player defense card's riposte if the counter is right. */

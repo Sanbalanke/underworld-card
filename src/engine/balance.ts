@@ -207,6 +207,8 @@ export interface DiceConfig {
   diceCount: number
   dieSides: number
   maxStamina: number
+  /** Automatic stamina restored at the start of every round (CBT-02). */
+  roundStaminaRegen: number
   cost: {
     fast: number
     power: number
@@ -226,6 +228,8 @@ export interface DiceConfig {
   enemySplitWeightsByDungeon?: Record<string, DiceSplitWeights>
   enemyLowHpRatio: number
   enemyDefensiveShift: number
+  /** Half-width of the hidden split telegraph around the actual enemy sum (CBT-02). */
+  telegraphSpread: number
   resolveStepMs: number
   resultDelayMs: number
 }

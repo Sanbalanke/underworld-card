@@ -432,6 +432,7 @@
     "powerExact": "{value}",
     "powerRange": "~{lo}–{hi}",
     "intentHiddenHint": "Exact powers stay hidden until reveal or peek",
+    "intentAllInMark": "All-in on one card — exact power",
     "action": {
       "fast": "Fast attack",
       "power": "Heavy attack",
@@ -468,20 +469,19 @@
       "countered": "Will be countered",
       "pass": "Goes through: {min}–{max}",
       "noDice": "Place dice",
-      "half": "Not enough stamina: damage ×½",
       "wrongCounter": "Wrong counter",
       "riposte": "Riposte: {min}–{max}",
       "riposteEmpty": "Riposte: place dice",
       "recovery": "Stamina +{gain}",
       "empty": "No dice",
       "ability": "Trait: {name}",
-      "abilityOff": "Ability fizzles: stamina ×½",
       "abilityInactive": "Trait inactive: {name}",
       "peeked": "Enemy powers are revealed",
       "peek": "Exact enemy powers",
       "focusBusy": "Focus already used",
       "rerolled": "Dice rerolled",
-      "reroll": "Reroll 2 dice"
+      "reroll": "Reroll 2 dice",
+      "abilityBanner": "Faction banner required"
     },
     "traitActive": "Trait: {name}",
     "traitInactive": "Trait inactive",
@@ -502,6 +502,21 @@
     "hintReady": "All dice placed — ready to confirm",
     "hintPlace": "Place all 3 dice to confirm your move",
     "confirm": "Confirm move",
+    "controlTitle": "Your turn",
+    "regenShort": "+{value} per round",
+    "staminaShort": "Not enough stamina",
+    "helpButton": "Help",
+    "help": {
+      "title": "Help",
+      "countersTitle": "Counters",
+      "countersText": "Parry ⊃ fast attack, dodge ⊃ heavy attack. A correct counter negates damage, grants a riposte and +1 Break. A wrong counter or an unblocked attack deals full damage.",
+      "focusTitle": "Focus",
+      "focusText": "Peek and reroll sacrifice one die and lock it until the round ends; only one of them is available per round. Peek reveals exact enemy powers, reroll rerolls the two remaining dice.",
+      "placementTitle": "Placing dice",
+      "placementText": "Drag a die onto a card or select a die and click a card. Place all 3 dice and press “Confirm move”. Dice on attack, defense, recovery and ability can be moved; focus dice are locked.",
+      "staminaTitle": "Stamina and Break",
+      "staminaText": "At the start of each round stamina regenerates by +1. Recovery grants +1/+3/+5 before action costs are paid; if stamina is short, attacks deal ×½ damage. Ability requires an active faction banner. 3 correct counters fill Break: the enemy skips a turn and the next player hit is doubled."
+    },
     "banner": {
       "reveal": "Placement revealed"
     },

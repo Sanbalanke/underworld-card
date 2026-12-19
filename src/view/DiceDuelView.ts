@@ -4,12 +4,15 @@ import type { Side } from '../engine/combat.ts'
 import {
   ACTION_SLOT,
   DICE_ACTIONS,
+  abilityAvailable,
   actionDice,
   canConfirm,
+  counters,
   enemyPower,
   previewAttack,
   previewRiposte,
   setDie,
+  staminaShortage,
   type DiceActionId,
   type DiceCombatState,
 } from '../engine/diceCombat.ts'
@@ -19,17 +22,21 @@ import { L, VIEW } from './layout.ts'
 import { colorToCss, type SideNames } from './presentation.ts'
 import { addOutlineButton } from './uiButton.ts'
 
-const CARD_W = 224
+const CARD_W = 216
 const CARD_H = 252
-const CARD_GAP = 14
+const CARD_GAP = 10
 const CARD_STEP = CARD_W + CARD_GAP
-const ROW_X = 60
+const ROW_X = 61
 const ROW_Y = 720
-const ROW_W = 1800
+const ROW_W = 1798
 const ROW_H = 258
-const SCROLL_H = 10
+const SCROLL_H = 6
 const DIE_SIZE = 58
 const MINI_DIE = 34
+const CARD_TITLE_FONT = '19px'
+const CARD_PREVIEW_FONT = '15px'
+const CARD_DESC_FONT = '12px'
+const CARD_SLOT_FONT = '11px'
 
 const ACTION_COLOR: Record<DiceActionId, number> = {
   fast: 0x4cc3ff,
@@ -49,11 +56,44 @@ const TRAIT_KEYS: Record<string, string> = {
   demon: 'steal',
 }
 
-const PLAYER_CARD = { x: 44, y: 248, scale: 0.8 }
-const ENEMY_CARD = { x: 1636, y: 248, scale: 0.8 }
-const TRAY_RECT = { x: 620, y: 574, w: 970, h: 140 }
-const TRAY_SLOT_X = [694, 774, 854]
-const TRAY_SLOT_Y = 646
+const FULL_CARD_SCALE = 1
+const PLAYER_CARD = { x: 100, y: 190, scale: FULL_CARD_SCALE }
+const ENEMY_CARD = { x: 1520, y: 190, scale: FULL_CARD_SCALE }
+const CONTROL_CARD = { x: 420, y: 190, w: L.cardW, h: L.cardH }
+const INTENT_CARD = { x: 1200, y: 190, w: L.cardW, h: L.cardH }
+const TRAY_RECT = {
+  x: CONTROL_CARD.x + 14,
+  y: CONTROL_CARD.y + 180,
+  w: CONTROL_CARD.w - 28,
+  h: 142,
+}
+const TRAY_SLOT_X = [
+  CONTROL_CARD.x + 62,
+  CONTROL_CARD.x + 150,
+  CONTROL_CARD.x + 238,
+]
+const TRAY_SLOT_Y = CONTROL_CARD.y + 250
+const CONTROL_Y = {
+  title: CONTROL_CARD.y + 26,
+  staminaLabel: CONTROL_CARD.y + 52,
+  staminaBar: CONTROL_CARD.y + 64,
+  shortageBadge: CONTROL_CARD.y + 98,
+  breakLabel: CONTROL_CARD.y + 124,
+  breakBar: CONTROL_CARD.y + 136,
+  doubleHit: CONTROL_CARD.y + 170,
+  trayTitle: CONTROL_CARD.y + 194,
+  hint: CONTROL_CARD.y + 302,
+  confirm: CONTROL_CARD.y + 381,
+}
+const INTENT_Y = {
+  name: INTENT_CARD.y + 26,
+  trait: INTENT_CARD.y + 52,
+  diceLabel: INTENT_CARD.y + 80,
+  dice: INTENT_CARD.y + 126,
+  mark: INTENT_CARD.y + 166,
+  attack: INTENT_CARD.y + 236,
+  defense: INTENT_CARD.y + 288,
+}
 
 export interface DiceDuelScreenOptions {
   layer: Phaser.GameObjects.Container
@@ -86,10 +126,10 @@ export class DiceDuelView {
   private readonly layer: Phaser.GameObjects.Container
   private readonly cardsContainer: Phaser.GameObjects.Container
   private readonly intentContainer: Phaser.GameObjects.Container
-  private readonly statusContainer: Phaser.GameObjects.Container
-  private readonly centerContainer: Phaser.GameObjects.Container
-  private readonly trayContainer: Phaser.GameObjects.Container
+  private readonly arenaContainer: Phaser.GameObjects.Container
+  private readonly controlContainer: Phaser.GameObjects.Container
   private readonly floaterContainer: Phaser.GameObjects.Container
+  private readonly helpContainer: Phaser.GameObjects.Container
   private readonly playerCard: CardView
   private readonly enemyCard: CardView
   private readonly scrollTrack: Phaser.GameObjects.Rectangle
@@ -104,12 +144,12 @@ export class DiceDuelView {
   private selectedDie: number | null = null
   private busy = false
   private destroyed = false
+  private helpOpen = false
   private dragging = false
   private dragStartX = 0
   private dragStartScroll = 0
   private pressDie: { index: number; x: number; y: number; moved: boolean } | null = null
   private dragGhost: Phaser.GameObjects.Container | null = null
-  private readonly dieHits: Phaser.GameObjects.Zone[] = []
 
   constructor(scene: Phaser.Scene, options: DiceDuelScreenOptions) {
     this.scene = scene
@@ -144,27 +184,17 @@ export class DiceDuelView {
         .setOrigin(0.5),
     )
 
-    const initiative = this.state.initiative
-    const tie = initiative.tieBreak === 'coinFlip' ? ` · ${t('dice.tieCoin')}` : ''
-    this.layer.add(
-      scene.add
-        .text(
-          VIEW.W / 2,
-          88,
-          t('dice.initiative', {
-            first: options.names[initiative.first],
-            playerSpeed: initiative.playerSpeed,
-            enemySpeed: initiative.enemySpeed,
-            tie,
-          }),
-          {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.gold),
-          },
-        )
-        .setOrigin(0.5),
-    )
+    // Help opens above the combat window; it sits left of the speed control.
+    addOutlineButton(scene, {
+      x: 1524,
+      y: 48,
+      width: 172,
+      height: 44,
+      label: `? ${t('dice.helpButton')}`,
+      parent: this.layer,
+      pressSound: false,
+      onClick: () => this.toggleHelp(),
+    })
 
     this.speedButton = addOutlineButton(scene, {
       x: 1698,
@@ -177,16 +207,42 @@ export class DiceDuelView {
       onClick: () => options.onToggleSpeed(),
     })
 
-    // Enemy intent panel across the top.
-    this.layer.add(
-      scene.add
-        .rectangle(VIEW.W / 2, 168, 1760, 116, L.color.surface2)
-        .setStrokeStyle(2, L.color.line),
+    // Control and intent cards match the full CardView footprint (300×420).
+    const panelFrames = scene.add.graphics()
+    panelFrames.fillStyle(L.color.surface2, 1)
+    panelFrames.fillRoundedRect(
+      CONTROL_CARD.x,
+      CONTROL_CARD.y,
+      CONTROL_CARD.w,
+      CONTROL_CARD.h,
+      16,
     )
-    this.intentContainer = scene.add.container(0, 0)
-    this.layer.add(this.intentContainer)
+    panelFrames.lineStyle(L.panel.strokeWidth, L.color.line, 1)
+    panelFrames.strokeRoundedRect(
+      CONTROL_CARD.x,
+      CONTROL_CARD.y,
+      CONTROL_CARD.w,
+      CONTROL_CARD.h,
+      16,
+    )
+    panelFrames.fillStyle(L.color.surface2, 1)
+    panelFrames.fillRoundedRect(
+      INTENT_CARD.x,
+      INTENT_CARD.y,
+      INTENT_CARD.w,
+      INTENT_CARD.h,
+      16,
+    )
+    panelFrames.lineStyle(L.panel.strokeWidth, L.color.line, 1)
+    panelFrames.strokeRoundedRect(
+      INTENT_CARD.x,
+      INTENT_CARD.y,
+      INTENT_CARD.w,
+      INTENT_CARD.h,
+      16,
+    )
+    this.layer.add(panelFrames)
 
-    // Player card, enemy card and their status areas.
     this.playerCard = new CardView(
       scene,
       PLAYER_CARD.x,
@@ -199,31 +255,18 @@ export class DiceDuelView {
       ENEMY_CARD.x,
       ENEMY_CARD.y,
       options.enemyVm(),
-      PLAYER_CARD.scale,
+      ENEMY_CARD.scale,
     )
     this.layer.add(this.playerCard)
     this.layer.add(this.enemyCard)
 
-    this.statusContainer = scene.add.container(0, 0)
-    this.centerContainer = scene.add.container(0, 0)
-    this.trayContainer = scene.add.container(0, 0)
-    this.layer.add(scene.add.rectangle(450, 404, 284, 316, L.color.surface2).setStrokeStyle(2, L.color.line))
-    this.layer.add(scene.add.rectangle(922, 404, 620, 316, L.color.surface2).setStrokeStyle(2, L.color.line))
-    this.layer.add(this.statusContainer)
-    this.layer.add(this.centerContainer)
-    this.layer.add(
-      scene.add
-        .rectangle(
-          TRAY_RECT.x + TRAY_RECT.w / 2,
-          TRAY_RECT.y + TRAY_RECT.h / 2,
-          TRAY_RECT.w,
-          TRAY_RECT.h,
-          L.color.surface2,
-        )
-        .setStrokeStyle(2, L.color.line),
-    )
-    this.layer.add(this.trayContainer)
+    this.intentContainer = scene.add.container(0, 0)
+    this.arenaContainer = scene.add.container(0, 0)
+    this.controlContainer = scene.add.container(0, 0)
+    this.layer.add(this.intentContainer)
+    this.layer.add(this.arenaContainer)
 
+    // Returning a selected/placed die to the control-card tray.
     const trayZone = scene.add
       .zone(
         TRAY_RECT.x + TRAY_RECT.w / 2,
@@ -232,16 +275,16 @@ export class DiceDuelView {
         TRAY_RECT.h,
       )
       .setOrigin(0.5)
-    trayZone.setInteractive()
+      .setInteractive()
     trayZone.on('pointerdown', () => this.handleTrayClick())
     this.layer.add(trayZone)
-    this.layer.bringToTop(this.trayContainer)
+    this.layer.add(this.controlContainer)
 
     this.confirm = addOutlineButton(scene, {
-      x: 1436,
-      y: TRAY_SLOT_Y,
-      width: 270,
-      height: 54,
+      x: CONTROL_CARD.x + CONTROL_CARD.w / 2,
+      y: CONTROL_Y.confirm,
+      width: CONTROL_CARD.w - 32,
+      height: 46,
       label: t('dice.confirm'),
       primary: true,
       enabled: false,
@@ -249,41 +292,34 @@ export class DiceDuelView {
       pressSound: true,
       parent: this.layer,
       onClick: () => {
-        if (this.busy || !canConfirm(this.state)) return
+        if (this.helpOpen || this.busy || !canConfirm(this.state)) return
         this.options.onConfirm()
       },
     })
 
     // Highlight frames for turn indication.
+    const frameFor = (
+      card: { x: number; y: number; scale: number },
+    ): Phaser.GameObjects.Rectangle =>
+      scene.add
+        .rectangle(
+          card.x + (L.cardW * card.scale) / 2,
+          card.y + (L.cardH * card.scale) / 2,
+          L.cardW * card.scale + 16,
+          L.cardH * card.scale + 16,
+          L.color.gold,
+          0,
+        )
+        .setStrokeStyle(4, L.color.gold, 0)
     this.turnFrames = {
-      player: scene.add
-        .rectangle(
-          PLAYER_CARD.x + (L.cardW * PLAYER_CARD.scale) / 2,
-          PLAYER_CARD.y + (L.cardH * PLAYER_CARD.scale) / 2,
-          L.cardW * PLAYER_CARD.scale + 16,
-          L.cardH * PLAYER_CARD.scale + 16,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
-      enemy: scene.add
-        .rectangle(
-          ENEMY_CARD.x + (L.cardW * PLAYER_CARD.scale) / 2,
-          ENEMY_CARD.y + (L.cardH * PLAYER_CARD.scale) / 2,
-          L.cardW * PLAYER_CARD.scale + 16,
-          L.cardH * PLAYER_CARD.scale + 16,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
+      player: frameFor(PLAYER_CARD),
+      enemy: frameFor(ENEMY_CARD),
     }
     this.layer.add(this.turnFrames.player)
     this.layer.add(this.turnFrames.enemy)
 
-    // Action card row with horizontal scrolling. Phaser 4 renders
-    // GeometryMask only with the Canvas renderer, so the WebGL viewport clip
-    // uses the shared filter-mask helper (it works in screen space, which is
-    // exactly what the moving cardsContainer needs).
+    // Action card row with horizontal scrolling only as a narrow fallback.
+    // All 8 cards fit at 1920 without clipping or a visible scrollbar.
     const maskY = ROW_Y + 4
     this.cardsContainer = scene.add.container(ROW_X, ROW_Y)
     Phaser.Actions.AddMaskShape(this.cardsContainer, {
@@ -293,34 +329,48 @@ export class DiceDuelView {
     this.layer.add(this.cardsContainer)
 
     this.scrollTrack = scene.add
-      .rectangle(ROW_X + ROW_W / 2, ROW_Y + ROW_H + SCROLL_H, ROW_W, SCROLL_H, L.scroll.track)
+      .rectangle(
+        ROW_X + ROW_W / 2,
+        ROW_Y + ROW_H + SCROLL_H,
+        ROW_W,
+        SCROLL_H,
+        L.scroll.track,
+      )
       .setOrigin(0.5)
     this.scrollThumb = scene.add
-      .rectangle(ROW_X, ROW_Y + ROW_H + SCROLL_H, ROW_W, SCROLL_H, L.scroll.thumb)
+      .rectangle(
+        ROW_X,
+        ROW_Y + ROW_H + SCROLL_H,
+        SCROLL_H,
+        SCROLL_H,
+        L.color.mute,
+      )
       .setOrigin(0, 0.5)
     this.scrollZone = scene.add
       .zone(ROW_X + ROW_W / 2, ROW_Y + ROW_H + SCROLL_H, ROW_W, SCROLL_H + 14)
       .setOrigin(0.5)
     this.scrollZone.setInteractive()
     this.scrollZone.input!.cursor = 'pointer'
-    this.layer.add(this.cardsContainer)
     this.layer.add(this.scrollTrack)
     this.layer.add(this.scrollThumb)
     this.layer.add(this.scrollZone)
 
-    // Keep the scroll bar above the cards; order is fixed in refresh.
-    this.layer.bringToTop(this.scrollTrack)
-    this.layer.bringToTop(this.scrollThumb)
-    this.layer.bringToTop(this.scrollZone)
-
     this.floaterContainer = scene.add.container(0, 0)
     this.layer.add(this.floaterContainer)
 
-    this.scrollZone.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.startScrollDrag(pointer))
+    this.helpContainer = this.buildHelpOverlay()
+    this.layer.add(this.helpContainer)
+    this.layer.bringToTop(this.helpContainer)
+    this.helpContainer.setVisible(false)
+
+    this.scrollZone.on('pointerdown', (pointer: Phaser.Input.Pointer) =>
+      this.startScrollDrag(pointer),
+    )
     scene.input.on('wheel', this.onWheel)
     scene.input.on('pointermove', this.onPointerMove)
     scene.input.on('pointerup', this.onPointerUp)
     scene.input.on('pointerupoutside', this.onPointerUp)
+    scene.input.keyboard?.on('keydown', this.onKeyDown)
 
     // Give the stage a first render before announcing the screen.
     this.refresh()
@@ -333,13 +383,155 @@ export class DiceDuelView {
     return Math.max(0, total - ROW_W)
   }
 
+  private buildHelpOverlay(): Phaser.GameObjects.Container {
+    const scene = this.scene
+    const container = scene.add.container(0, 0)
+    container.setDepth(1000)
+
+    const panelW = 920
+    const panelH = 720
+    const panelX = VIEW.W / 2
+    const panelY = VIEW.H / 2
+    const panelLeft = panelX - panelW / 2
+    const panelTop = panelY - panelH / 2
+
+    const scrim = scene.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x05030a, 0.78)
+      .setInteractive()
+    scrim.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const inside =
+        pointer.x >= panelLeft &&
+        pointer.x <= panelLeft + panelW &&
+        pointer.y >= panelTop &&
+        pointer.y <= panelTop + panelH
+      if (!inside) this.closeHelp()
+    })
+    container.add(scrim)
+
+    const g = scene.add.graphics()
+    g.fillStyle(L.color.surface, 0.98)
+    g.fillRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
+    g.lineStyle(L.panel.strongStrokeWidth, L.color.gold, 1)
+    g.strokeRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
+    g.lineStyle(1, L.color.line, 1)
+    g.lineBetween(
+      panelLeft + 32,
+      panelTop + 92,
+      panelLeft + panelW - 32,
+      panelTop + 92,
+    )
+    container.add(g)
+
+    const blocker = scene.add
+      .rectangle(panelX, panelY, panelW, panelH, 0xffffff, 0.001)
+      .setInteractive()
+    blocker.on('pointerdown', () => {
+      // Keep clicks inside the modal from bubbling to the scrim.
+    })
+    container.add(blocker)
+
+    container.add(
+      scene.add
+        .text(panelLeft + 40, panelTop + 48, t('dice.help.title'), {
+          fontFamily: L.family.serif,
+          fontSize: L.font.title,
+          color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0, 0.5),
+    )
+
+    addOutlineButton(scene, {
+      x: panelLeft + panelW - 58,
+      y: panelTop + 48,
+      width: 48,
+      height: 42,
+      label: '✕',
+      fontSize: '22px',
+      pressSound: false,
+      parent: container,
+      onClick: () => this.closeHelp(),
+    })
+
+    const sections: Array<[string, string]> = [
+      ['dice.help.countersTitle', 'dice.help.countersText'],
+      ['dice.help.focusTitle', 'dice.help.focusText'],
+      ['dice.help.placementTitle', 'dice.help.placementText'],
+      ['dice.help.staminaTitle', 'dice.help.staminaText'],
+    ]
+    const textX = panelLeft + 40
+    const wrapW = panelW - 80
+    let y = panelTop + 128
+    for (const [titleKey, bodyKey] of sections) {
+      container.add(
+        scene.add
+          .text(textX, y, t(titleKey), {
+            fontFamily: L.family.serif,
+            fontSize: L.font.h2,
+            color: colorToCss(L.color.gold),
+          })
+          .setOrigin(0, 0),
+      )
+      y += 34
+      const body = scene.add
+        .text(textX, y, t(bodyKey), {
+          fontFamily: L.family.sans,
+          fontSize: L.font.body,
+          color: colorToCss(L.color.ink),
+          wordWrap: { width: wrapW, useAdvancedWrap: true },
+          lineSpacing: 4,
+        })
+        .setOrigin(0, 0)
+      container.add(body)
+      y += body.height + 26
+    }
+
+    return container
+  }
+
+  private toggleHelp(): void {
+    if (this.destroyed) return
+    if (this.helpOpen) {
+      this.closeHelp()
+      return
+    }
+    this.openHelp()
+  }
+
+  private openHelp(): void {
+    if (this.destroyed || this.helpOpen) return
+    this.helpOpen = true
+    this.pressDie = null
+    this.dragging = false
+    this.dragGhost?.destroy()
+    this.dragGhost = null
+    this.helpContainer.setVisible(true)
+    this.layer.bringToTop(this.helpContainer)
+    // Disable/rebuild the controls underneath so only the modal receives input.
+    this.refresh()
+  }
+
+  private closeHelp(): void {
+    if (this.destroyed || !this.helpOpen) return
+    this.helpOpen = false
+    this.helpContainer.setVisible(false)
+    // Restore the same placement/turn state with controls interactive again.
+    this.refresh()
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.helpOpen || event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    this.closeHelp()
+  }
+
   private onWheel = (
     _pointer: Phaser.Input.Pointer,
     _over: Phaser.GameObjects.GameObject[],
     _dx: number,
     dy: number,
   ): void => {
-    if (this.destroyed || this.state.phase !== 'planning') return
+    if (this.destroyed || this.helpOpen || this.state.phase !== 'planning') return
     if (dy !== 0) this.setScroll(this.scroll + dy * 0.4)
   }
 
@@ -353,41 +545,54 @@ export class DiceDuelView {
   private drawScrollbar(): void {
     const max = this.maxScroll()
     if (max <= 0) {
+      this.scrollTrack.setVisible(false)
       this.scrollThumb.setVisible(false)
+      this.scrollZone.setVisible(false)
       this.scrollZone.disableInteractive()
       return
     }
     const total = max + ROW_W
     const thumbW = Math.max(48, (ROW_W * ROW_W) / total)
     const trackY = ROW_Y + ROW_H + SCROLL_H
+    this.scrollTrack.setVisible(true)
+    this.scrollThumb.setVisible(true)
+    this.scrollZone.setVisible(true)
     this.scrollThumb.setVisible(true)
     this.scrollTrack.setOrigin(0.5)
     this.scrollThumb.setOrigin(0, 0.5)
-    this.scrollThumb.setPosition(ROW_X + (this.scroll / max) * (ROW_W - thumbW), trackY)
+    this.scrollThumb.setPosition(
+      ROW_X + (this.scroll / max) * (ROW_W - thumbW),
+      trackY,
+    )
     this.scrollThumb.setSize(thumbW, SCROLL_H)
     this.scrollThumb.setDisplaySize(thumbW, SCROLL_H)
     if (this.scrollZone.input) this.scrollZone.input.cursor = 'pointer'
   }
 
   private startScrollDrag(pointer: Phaser.Input.Pointer): void {
-    if (this.destroyed || this.maxScroll() <= 0) return
+    if (this.destroyed || this.helpOpen || this.maxScroll() <= 0) return
     this.dragging = true
     this.dragStartX = pointer.x
     this.dragStartScroll = this.scroll
   }
 
   private onPointerMove = (pointer: Phaser.Input.Pointer): void => {
-    if (this.destroyed) return
+    if (this.destroyed || this.helpOpen) return
     if (this.dragging) {
       const max = this.maxScroll()
       const thumbW = Math.max(48, (ROW_W * ROW_W) / (max + ROW_W))
       const usable = Math.max(1, ROW_W - thumbW)
-      this.setScroll(this.dragStartScroll + ((pointer.x - this.dragStartX) / usable) * max)
+      this.setScroll(
+        this.dragStartScroll + ((pointer.x - this.dragStartX) / usable) * max,
+      )
       return
     }
     if (this.pressDie) {
       if (!this.pressDie.moved) {
-        const distance = Math.hypot(pointer.x - this.pressDie.x, pointer.y - this.pressDie.y)
+        const distance = Math.hypot(
+          pointer.x - this.pressDie.x,
+          pointer.y - this.pressDie.y,
+        )
         if (distance > 6) {
           this.pressDie.moved = true
           this.createDragGhost(pointer, this.pressDie.index)
@@ -425,7 +630,7 @@ export class DiceDuelView {
   }
 
   private onPointerUp = (pointer: Phaser.Input.Pointer): void => {
-    if (this.destroyed) return
+    if (this.destroyed || this.helpOpen) return
     if (this.dragging) {
       this.dragging = false
     }
@@ -442,7 +647,7 @@ export class DiceDuelView {
   }
 
   private handleDieClick(index: number): void {
-    if (this.busy || this.state.phase !== 'planning') return
+    if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
     const placement = this.state.playerPlacement[index]
     if (placement && (placement === 'peek' || placement === 'reroll')) return
     if (this.selectedDie === index) {
@@ -459,7 +664,7 @@ export class DiceDuelView {
   }
 
   private handleTrayClick(): void {
-    if (this.busy || this.state.phase !== 'planning') return
+    if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
     if (this.selectedDie === null) return
     const placement = this.state.playerPlacement[this.selectedDie]
     if (!placement || placement === 'peek' || placement === 'reroll') return
@@ -467,7 +672,7 @@ export class DiceDuelView {
   }
 
   private handleCardClick(action: DiceActionId): void {
-    if (this.busy || this.state.phase !== 'planning') return
+    if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
     if (this.selectedDie === null) return
     const index = this.selectedDie
     const current = this.state.playerPlacement[index]
@@ -488,7 +693,7 @@ export class DiceDuelView {
   }
 
   private dropDie(index: number, pointer: Phaser.Input.Pointer): void {
-    if (this.busy || this.state.phase !== 'planning') return
+    if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
     const current = this.state.playerPlacement[index]
     if (current && (current === 'peek' || current === 'reroll')) return
     const inTray =
@@ -544,22 +749,24 @@ export class DiceDuelView {
     if (this.destroyed) return
     this.options.layer.bringToTop(this.floaterContainer)
     this.refreshIntent(opts)
-    this.refreshStatus(opts)
-    this.refreshCenter()
-    this.refreshTray()
+    this.refreshControl()
+    this.refreshArena()
     this.refreshCards(opts)
     this.drawScrollbar()
     this.setScroll(this.scroll)
 
-    const active: Side | null = opts.active ?? (this.state.phase === 'planning' ? 'player' : null)
+    const active: Side | null =
+      opts.active ?? (this.state.phase === 'planning' ? 'player' : null)
     for (const side of ['player', 'enemy'] as const) {
       const on = active === side && this.state.winner === null
       this.turnFrames[side].setFillStyle(L.color.gold, on ? 0.08 : 0)
       this.turnFrames[side].setStrokeStyle(4, L.color.gold, on ? 0.9 : 0)
     }
+    if (this.dragGhost) this.layer.bringToTop(this.dragGhost)
+    if (this.helpOpen) this.layer.bringToTop(this.helpContainer)
   }
 
-  private refreshIntent(opts: DiceDuelRefreshOptions): void {
+  private refreshIntent(_opts: DiceDuelRefreshOptions): void {
     this.intentContainer.removeAll(true)
     const scene = this.scene
     const state = this.state
@@ -570,12 +777,12 @@ export class DiceDuelView {
       state.enemyStunned ||
       state.phase !== 'planning' ||
       state.winner !== null
-    const enemyHp = opts.hp?.enemy ?? state.enemy.hp
-    const enemyMax = Math.max(state.enemy.maxHp, 1)
+    const left = INTENT_CARD.x + 16
+    const centerX = INTENT_CARD.x + INTENT_CARD.w / 2
 
     this.intentContainer.add(
       scene.add
-        .text(92, 126, this.options.names.enemy, {
+        .text(left, INTENT_Y.name, this.options.names.enemy, {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
           color: colorToCss(L.color.ink),
@@ -588,7 +795,7 @@ export class DiceDuelView {
     if (traitNames) {
       this.intentContainer.add(
         scene.add
-          .text(92, 150, traitNames, {
+          .text(left, INTENT_Y.trait, traitNames, {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
             color: colorToCss(L.color.dim),
@@ -596,29 +803,10 @@ export class DiceDuelView {
           .setOrigin(0, 0.5),
       )
     }
-    const barX = 92
-    const barW = 360
-    const barY = 174
-    const g = scene.add.graphics()
-    const ratio = Phaser.Math.Clamp(enemyHp / enemyMax, 0, 1)
-    g.fillStyle(L.color.overlay, 1)
-    g.fillRoundedRect(barX, barY, barW, 18, 6)
-    g.fillStyle(ratio > 0.5 ? L.color.success : ratio > 0.25 ? L.color.warning : L.color.danger, 1)
-    g.fillRoundedRect(barX, barY, Math.max(0, barW * ratio), 18, 6)
-    this.intentContainer.add(g)
-    this.intentContainer.add(
-      scene.add
-        .text(barX + barW + 12, barY + 9, `HP ${Math.max(0, Math.ceil(enemyHp))}/${enemyMax}`, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0, 0.5),
-    )
 
     this.intentContainer.add(
       scene.add
-        .text(590, 124, t('dice.enemyDice'), {
+        .text(left, INTENT_Y.diceLabel, t('dice.enemyDice'), {
           fontFamily: L.family.sans,
           fontSize: L.font.tiny,
           color: colorToCss(L.color.dim),
@@ -626,8 +814,10 @@ export class DiceDuelView {
         .setOrigin(0, 0.5),
     )
     state.enemyDice.forEach((value, index) => {
-      const cx = 602 + index * 58
-      const cy = 168
+      const cx =
+        centerX +
+        (index - (state.enemyDice.length - 1) / 2) * (DIE_SIZE + 14)
+      const cy = INTENT_Y.dice
       const placement = state.revealed ? state.enemyPlacement[index] : null
       const color =
         placement === 'fast' || placement === 'power'
@@ -637,9 +827,21 @@ export class DiceDuelView {
             : L.color.gold
       const dg = scene.add.graphics()
       dg.fillStyle(L.color.surface, 1)
-      dg.fillRoundedRect(cx - DIE_SIZE / 2, cy - DIE_SIZE / 2, DIE_SIZE, DIE_SIZE, 10)
+      dg.fillRoundedRect(
+        cx - DIE_SIZE / 2,
+        cy - DIE_SIZE / 2,
+        DIE_SIZE,
+        DIE_SIZE,
+        10,
+      )
       dg.lineStyle(2.5, color, 1)
-      dg.strokeRoundedRect(cx - DIE_SIZE / 2, cy - DIE_SIZE / 2, DIE_SIZE, DIE_SIZE, 10)
+      dg.strokeRoundedRect(
+        cx - DIE_SIZE / 2,
+        cy - DIE_SIZE / 2,
+        DIE_SIZE,
+        DIE_SIZE,
+        10,
+      )
       this.intentContainer.add(dg)
       this.intentContainer.add(
         scene.add
@@ -651,34 +853,62 @@ export class DiceDuelView {
           .setOrigin(0.5),
       )
     })
-    if (exact && !state.enemyStunned) {
+
+    const split = intent.attack !== null && intent.defense !== null
+    if (exact) {
+      if (!state.enemyStunned) {
+        const mark = state.revealed
+          ? t('dice.revealedMark')
+          : t('dice.peekedMark')
+        this.intentContainer.add(
+          scene.add
+            .text(centerX, INTENT_Y.mark, mark, {
+              fontFamily: L.family.sans,
+              fontSize: L.font.tiny,
+              color: colorToCss(L.color.gold),
+              align: 'center',
+              wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
+            })
+            .setOrigin(0.5, 0),
+        )
+      }
+    } else {
+      const mark = split
+        ? t('dice.intentHiddenHint')
+        : t('dice.intentAllInMark')
       this.intentContainer.add(
         scene.add
-          .text(790, 168, state.revealed ? t('dice.revealedMark') : t('dice.peekedMark'), {
+          .text(centerX, INTENT_Y.mark, mark, {
             fontFamily: L.family.sans,
             fontSize: L.font.tiny,
-            color: colorToCss(L.color.gold),
+            color: colorToCss(split ? L.color.dim : L.color.gold),
+            align: 'center',
+            wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5, 0),
       )
     }
 
-    const lineX = 1010
     const power = (slot: 'attack' | 'defense', range: [number, number] | null): string => {
       if (exact) return t('dice.powerExact', { value: enemyPower(state, slot) })
       if (!range) return '—'
+      if (range[0] === range[1]) {
+        return t('dice.powerExact', { value: range[0] })
+      }
       return t('dice.powerRange', { lo: range[0], hi: range[1] })
     }
 
     if (intent.stunned) {
       this.intentContainer.add(
         scene.add
-          .text(lineX, 168, t('dice.stunnedLine'), {
+          .text(centerX, INTENT_Y.attack + 14, t('dice.stunnedLine'), {
             fontFamily: L.family.serif,
             fontSize: L.font.h2,
             color: colorToCss(L.color.warning),
+            align: 'center',
+            wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5, 0),
       )
     } else {
       const attackText = intent.attack
@@ -695,273 +925,239 @@ export class DiceDuelView {
         : t('dice.intentNone', { slot: t('dice.slot.defense') })
       this.intentContainer.add(
         scene.add
-          .text(lineX, 142, attackText, {
+          .text(centerX, INTENT_Y.attack, attackText, {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
             color: colorToCss(intent.attack ? L.color.danger : L.color.mute),
+            align: 'center',
+            wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5, 0),
       )
       this.intentContainer.add(
         scene.add
-          .text(lineX, 176, defenseText, {
+          .text(centerX, INTENT_Y.defense, defenseText, {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
             color: colorToCss(intent.defense ? L.color.success : L.color.mute),
+            align: 'center',
+            wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5, 0),
       )
-      if (!exact) {
-        this.intentContainer.add(
-          scene.add
-            .text(lineX, 206, t('dice.intentHiddenHint'), {
-              fontFamily: L.family.sans,
-              fontSize: L.font.tiny,
-              color: colorToCss(L.color.dim),
-            })
-            .setOrigin(0, 0.5),
-        )
-      }
     }
   }
 
-  private refreshStatus(opts: DiceDuelRefreshOptions): void {
-    this.statusContainer.removeAll(true)
+  private refreshControl(): void {
+    this.controlContainer.removeAll(true)
     const scene = this.scene
     const state = this.state
-    const hp = opts.hp?.player ?? state.player.hp
-    const maxHp = Math.max(state.player.maxHp, 1)
+    const interactive =
+      !this.busy && state.phase === 'planning' && !this.helpOpen
+    const cx = CONTROL_CARD.x
+    const w = CONTROL_CARD.w
+    const innerX = cx + 16
+    const innerRight = cx + w - 16
+    const centerX = cx + w / 2
 
-    this.statusContainer.add(
+    const trayBg = scene.add.graphics()
+    trayBg.fillStyle(L.color.bg, 0.55)
+    trayBg.fillRoundedRect(
+      TRAY_RECT.x,
+      TRAY_RECT.y,
+      TRAY_RECT.w,
+      TRAY_RECT.h,
+      12,
+    )
+    trayBg.lineStyle(1.5, L.color.line, 1)
+    trayBg.strokeRoundedRect(
+      TRAY_RECT.x,
+      TRAY_RECT.y,
+      TRAY_RECT.w,
+      TRAY_RECT.h,
+      12,
+    )
+    this.controlContainer.add(trayBg)
+
+    this.controlContainer.add(
       scene.add
-        .text(330, 274, this.options.names.player, {
+        .text(innerX, CONTROL_Y.title, t('dice.controlTitle'), {
           fontFamily: L.family.serif,
           fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0, 0.5),
-    )
-    const g = scene.add.graphics()
-    const ratio = Phaser.Math.Clamp(hp / maxHp, 0, 1)
-    g.fillStyle(L.color.overlay, 1)
-    g.fillRoundedRect(330, 298, 240, 18, 6)
-    g.fillStyle(ratio > 0.5 ? L.color.success : ratio > 0.25 ? L.color.warning : L.color.danger, 1)
-    g.fillRoundedRect(330, 298, Math.max(0, 240 * ratio), 18, 6)
-    this.statusContainer.add(g)
-    this.statusContainer.add(
-      scene.add
-        .text(570, 307, `HP ${Math.max(0, Math.ceil(hp))}/${maxHp}`, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(1, 0.5),
-    )
-
-    const traitActive = state.traits.player.includes(state.player.faction)
-    const traitLabel = traitActive
-      ? t('dice.traitActive', {
-          name: traitName(TRAIT_KEYS[state.player.faction] ?? state.player.faction),
-        })
-      : t('dice.traitInactive')
-    this.statusContainer.add(
-      scene.add
-        .text(330, 342, traitLabel, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(traitActive ? L.color.gold : L.color.mute),
+          color: colorToCss(L.color.gold),
         })
         .setOrigin(0, 0.5),
     )
 
-    this.statusContainer.add(
+    this.controlContainer.add(
       scene.add
-        .text(330, 384, t('dice.staminaTitle', { value: state.stamina, max: state.maxStamina }), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.ink),
-        })
+        .text(
+          innerX,
+          CONTROL_Y.staminaLabel,
+          t('dice.staminaTitle', {
+            value: state.stamina,
+            max: state.maxStamina,
+          }),
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.ink),
+          },
+        )
         .setOrigin(0, 0.5),
     )
-    const pg = scene.add.graphics()
+    const regen = balance.dice.roundStaminaRegen
+    if (regen > 0) {
+      this.controlContainer.add(
+        scene.add
+          .text(
+            innerRight,
+            CONTROL_Y.staminaLabel,
+            t('dice.regenShort', { value: regen }),
+            {
+              fontFamily: L.family.sans,
+              fontSize: L.font.tiny,
+              color: colorToCss(L.color.xp),
+            },
+          )
+          .setOrigin(1, 0.5),
+      )
+    }
+    const stG = scene.add.graphics()
+    const segGap = 4
+    const segW =
+      (w - 32 - (state.maxStamina - 1) * segGap) / state.maxStamina
     for (let i = 0; i < state.maxStamina; i += 1) {
       const filled = i < state.stamina
-      const px = 336 + i * 36
-      pg.fillStyle(filled ? L.color.xp : L.color.overlay, 1)
-      pg.fillRoundedRect(px, 404, 28, 16, 5)
-      pg.lineStyle(1.5, filled ? L.color.xp : L.color.line, 1)
-      pg.strokeRoundedRect(px, 404, 28, 16, 5)
+      const px = innerX + i * (segW + segGap)
+      stG.fillStyle(filled ? L.color.xp : L.color.overlay, 1)
+      stG.fillRoundedRect(px, CONTROL_Y.staminaBar, segW, 18, 5)
+      stG.lineStyle(1.5, filled ? L.color.xp : L.color.line, 1)
+      stG.strokeRoundedRect(px, CONTROL_Y.staminaBar, segW, 18, 5)
     }
-    this.statusContainer.add(pg)
+    this.controlContainer.add(stG)
+
+    if (staminaShortage(state)) {
+      const badgeW = 220
+      const badgeH = 22
+      const by = CONTROL_Y.shortageBadge
+      const bg = scene.add.graphics()
+      bg.fillStyle(L.color.danger, 0.16)
+      bg.fillRoundedRect(
+        centerX - badgeW / 2,
+        by - badgeH / 2,
+        badgeW,
+        badgeH,
+        8,
+      )
+      bg.lineStyle(1.5, L.color.danger, 0.9)
+      bg.strokeRoundedRect(
+        centerX - badgeW / 2,
+        by - badgeH / 2,
+        badgeW,
+        badgeH,
+        8,
+      )
+      this.controlContainer.add(bg)
+      this.controlContainer.add(
+        scene.add
+          .text(centerX, by, t('dice.staminaShort'), {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(L.color.danger),
+          })
+          .setOrigin(0.5),
+      )
+    }
 
     const threshold = balance.dice.breakThreshold
-    this.statusContainer.add(
+    this.controlContainer.add(
       scene.add
-        .text(330, 450, t('dice.breakTitle', { value: state.breakMeter, max: threshold }), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.ink),
-        })
+        .text(
+          innerX,
+          CONTROL_Y.breakLabel,
+          t('dice.breakTitle', { value: state.breakMeter, max: threshold }),
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.ink),
+          },
+        )
         .setOrigin(0, 0.5),
     )
     const bg = scene.add.graphics()
+    const breakGap = 8
+    const breakW = (w - 32 - (threshold - 1) * breakGap) / threshold
     for (let i = 0; i < threshold; i += 1) {
       const filled = i < state.breakMeter
-      const px = 336 + i * 48
+      const px = innerX + i * (breakW + breakGap)
       bg.fillStyle(filled ? L.color.gold : L.color.overlay, 1)
-      bg.fillRoundedRect(px, 470, 38, 18, 6)
+      bg.fillRoundedRect(px, CONTROL_Y.breakBar, breakW, 18, 6)
       bg.lineStyle(1.5, filled ? L.color.gold : L.color.line, 1)
-      bg.strokeRoundedRect(px, 470, 38, 18, 6)
+      bg.strokeRoundedRect(px, CONTROL_Y.breakBar, breakW, 18, 6)
     }
-    this.statusContainer.add(bg)
+    this.controlContainer.add(bg)
+
     if (state.doubleNextHit) {
-      this.statusContainer.add(
+      this.controlContainer.add(
         scene.add
-          .text(330, 512, t('dice.doubleHitReady'), {
+          .text(centerX, CONTROL_Y.doubleHit, t('dice.doubleHitReady'), {
             fontFamily: L.family.sans,
             fontSize: L.font.small,
             color: colorToCss(L.color.gold),
           })
-          .setOrigin(0, 0.5),
+          .setOrigin(0.5),
       )
     }
-  }
 
-  private refreshCenter(): void {
-    this.centerContainer.removeAll(true)
-    const scene = this.scene
-    const state = this.state
-    const title =
-      state.phase === 'planning'
-        ? t('dice.turnPlanning')
-        : state.winner
-          ? t('dice.turnFinished')
-          : t('dice.turnResolving')
-    this.centerContainer.add(
+    this.controlContainer.add(
       scene.add
-        .text(640, 282, title, {
-          fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0, 0.5),
-    )
-    this.centerContainer.add(
-      scene.add
-        .text(1204, 282, t('dice.round', { round: state.round }), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.gold),
-        })
-        .setOrigin(1, 0.5),
-    )
-    this.centerContainer.add(
-      scene.add
-        .text(640, 330, t('dice.counterRule'), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.dim),
-          wordWrap: { width: 560 },
-        })
-        .setOrigin(0, 0),
-    )
-    this.centerContainer.add(
-      scene.add
-        .text(640, 390, t('dice.focusRule'), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.dim),
-          wordWrap: { width: 560 },
-        })
-        .setOrigin(0, 0),
-    )
-    if (this.selectedDie !== null) {
-      const action = state.playerPlacement[this.selectedDie]
-      const status = action
-        ? t('dice.selectedPlaced', {
-            value: state.playerDice[this.selectedDie] ?? '?',
-            action: t(`dice.action.${action}`),
-          })
-        : t('dice.selectedDie', { value: state.playerDice[this.selectedDie] ?? '?' })
-      this.centerContainer.add(
-        scene.add
-          .text(640, 474, status, {
-            fontFamily: L.family.sans,
-            fontSize: L.font.body,
-            color: colorToCss(L.color.gold),
-          })
-          .setOrigin(0, 0.5),
-      )
-      this.centerContainer.add(
-        scene.add
-          .text(640, 506, t('dice.clickCardHint'), {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
-          })
-          .setOrigin(0, 0.5),
-      )
-    } else if (state.phase === 'planning') {
-      this.centerContainer.add(
-        scene.add
-          .text(640, 486, t('dice.dragHint'), {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
-          })
-          .setOrigin(0, 0.5),
-      )
-    }
-  }
-
-  private refreshTray(): void {
-    this.trayContainer.removeAll(true)
-    this.dieHits.length = 0
-    const scene = this.scene
-    const state = this.state
-    const interactive = !this.busy && state.phase === 'planning'
-
-    this.trayContainer.add(
-      scene.add
-        .text(642, 592, t('dice.trayTitle'), {
+        .text(innerX, CONTROL_Y.trayTitle, t('dice.trayTitle'), {
           fontFamily: L.family.sans,
           fontSize: L.font.small,
           color: colorToCss(L.color.ink),
-        })
-        .setOrigin(0, 0.5),
-    )
-    const hint = canConfirm(state) ? t('dice.hintReady') : t('dice.hintPlace')
-    this.trayContainer.add(
-      scene.add
-        .text(730, 592, hint, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(canConfirm(state) ? L.color.success : L.color.dim),
         })
         .setOrigin(0, 0.5),
     )
 
     for (let index = 0; index < state.playerDice.length; index += 1) {
-      const cx = TRAY_SLOT_X[index] ?? 0
-      const cy = TRAY_SLOT_Y
+      const dieX = TRAY_SLOT_X[index] ?? 0
+      const dieY = TRAY_SLOT_Y
       const placed = state.playerPlacement[index] !== null
       const g = scene.add.graphics()
       g.fillStyle(placed ? L.color.surface2 : L.color.surface, placed ? 0.5 : 1)
-      g.fillRoundedRect(cx - DIE_SIZE / 2, cy - DIE_SIZE / 2, DIE_SIZE, DIE_SIZE, 12)
+      g.fillRoundedRect(
+        dieX - DIE_SIZE / 2,
+        dieY - DIE_SIZE / 2,
+        DIE_SIZE,
+        DIE_SIZE,
+        12,
+      )
       if (placed) {
         g.lineStyle(2, L.color.line, 0.8)
-        g.strokeRoundedRect(cx - DIE_SIZE / 2, cy - DIE_SIZE / 2, DIE_SIZE, DIE_SIZE, 12)
+        g.strokeRoundedRect(
+          dieX - DIE_SIZE / 2,
+          dieY - DIE_SIZE / 2,
+          DIE_SIZE,
+          DIE_SIZE,
+          12,
+        )
       } else {
-        const color =
-          this.selectedDie === index ? L.color.gold : L.color.xp
+        const color = this.selectedDie === index ? L.color.gold : L.color.xp
         g.lineStyle(this.selectedDie === index ? 3.5 : 2, color, 1)
-        g.strokeRoundedRect(cx - DIE_SIZE / 2, cy - DIE_SIZE / 2, DIE_SIZE, DIE_SIZE, 12)
+        g.strokeRoundedRect(
+          dieX - DIE_SIZE / 2,
+          dieY - DIE_SIZE / 2,
+          DIE_SIZE,
+          DIE_SIZE,
+          12,
+        )
       }
-      this.trayContainer.add(g)
+      this.controlContainer.add(g)
       if (placed) continue
-      this.trayContainer.add(
+      this.controlContainer.add(
         scene.add
-          .text(cx, cy, String(state.playerDice[index] ?? '?'), {
+          .text(dieX, dieY, String(state.playerDice[index] ?? '?'), {
             fontFamily: L.family.serif,
             fontSize: L.font.h2,
             color: colorToCss(L.color.ink),
@@ -970,20 +1166,143 @@ export class DiceDuelView {
       )
       if (interactive) {
         const zone = scene.add
-          .zone(cx, cy, DIE_SIZE, DIE_SIZE)
+          .zone(dieX, dieY, DIE_SIZE, DIE_SIZE)
           .setOrigin(0.5)
           .setInteractive()
         zone.input!.cursor = 'grab'
         zone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-          if (this.busy || this.state.phase !== 'planning') return
+          if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
           this.pressDie = { index, x: pointer.x, y: pointer.y, moved: false }
         })
-        this.dieHits.push(zone)
-        this.trayContainer.add(zone)
+        this.controlContainer.add(zone)
       }
     }
 
+    const hint = canConfirm(state) ? t('dice.hintReady') : t('dice.hintPlace')
+    this.controlContainer.add(
+      scene.add
+        .text(centerX, CONTROL_Y.hint, hint, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(canConfirm(state) ? L.color.success : L.color.dim),
+          align: 'center',
+          wordWrap: { width: w - 36, useAdvancedWrap: true },
+        })
+        .setOrigin(0.5),
+    )
+
     this.confirm.setEnabled(interactive && canConfirm(state))
+  }
+
+  private refreshArena(): void {
+    this.arenaContainer.removeAll(true)
+    const scene = this.scene
+    const state = this.state
+    const cx = VIEW.W / 2
+
+    this.arenaContainer.add(
+      scene.add
+        .text(cx, 242, t('dice.round', { round: state.round }), {
+          fontFamily: L.family.serif,
+          fontSize: L.font.title,
+          color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0.5),
+    )
+    this.arenaContainer.add(
+      scene.add
+        .text(cx, 326, 'VS', {
+          fontFamily: L.family.serif,
+          fontSize: '58px',
+          color: colorToCss(L.color.ink),
+        })
+        .setOrigin(0.5)
+        .setAlpha(0.92),
+    )
+
+    const initiative = state.initiative
+    const tie =
+      initiative.tieBreak === 'coinFlip' ? ` · ${t('dice.tieCoin')}` : ''
+    this.arenaContainer.add(
+      scene.add
+        .text(
+          cx,
+          404,
+          t('dice.initiative', {
+            first: this.options.names[initiative.first],
+            playerSpeed: initiative.playerSpeed,
+            enemySpeed: initiative.enemySpeed,
+            tie,
+          }),
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.dim),
+            align: 'center',
+            wordWrap: { width: 430, useAdvancedWrap: true },
+          },
+        )
+        .setOrigin(0.5, 0),
+    )
+
+    if (state.phase !== 'planning') {
+      const title = state.winner
+        ? t('dice.turnFinished')
+        : t('dice.turnResolving')
+      this.arenaContainer.add(
+        scene.add
+          .text(cx, 476, title, {
+            fontFamily: L.family.serif,
+            fontSize: L.font.h2,
+            color: colorToCss(L.color.ink),
+          })
+          .setOrigin(0.5),
+      )
+    } else if (this.selectedDie !== null) {
+      const action = state.playerPlacement[this.selectedDie]
+      const status = action
+        ? t('dice.selectedPlaced', {
+            value: state.playerDice[this.selectedDie] ?? '?',
+            action: t(`dice.action.${action}`),
+          })
+        : t('dice.selectedDie', {
+            value: state.playerDice[this.selectedDie] ?? '?',
+          })
+      this.arenaContainer.add(
+        scene.add
+          .text(cx, 476, status, {
+            fontFamily: L.family.sans,
+            fontSize: L.font.body,
+            color: colorToCss(L.color.gold),
+            align: 'center',
+            wordWrap: { width: 430, useAdvancedWrap: true },
+          })
+          .setOrigin(0.5),
+      )
+      this.arenaContainer.add(
+        scene.add
+          .text(cx, 508, t('dice.clickCardHint'), {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.dim),
+            align: 'center',
+            wordWrap: { width: 430, useAdvancedWrap: true },
+          })
+          .setOrigin(0.5, 0),
+      )
+    } else {
+      this.arenaContainer.add(
+        scene.add
+          .text(cx, 492, t('dice.dragHint'), {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.dim),
+            align: 'center',
+            wordWrap: { width: 430, useAdvancedWrap: true },
+          })
+          .setOrigin(0.5),
+      )
+    }
   }
 
   private refreshCards(opts: DiceDuelRefreshOptions): void {
@@ -993,18 +1312,8 @@ export class DiceDuelView {
     this.cardsContainer.removeAll(true)
     const scene = this.scene
     const state = this.state
-    const interactive = !this.busy && state.phase === 'planning'
-    const recoveryCount = actionDice(state, 'player', 'recovery').length
-    const recoveryGain = balance.dice.recoveryGain[recoveryCount - 1] ?? 0
-    const actionsUsed = Array.from(
-      new Set(
-        state.playerPlacement.filter((a): a is DiceActionId => a !== null),
-      ),
-    )
-    let totalCost = 0
-    for (const action of actionsUsed) totalCost += balance.dice.cost[action]
-    const staminaWithRecovery = Math.min(state.maxStamina, state.stamina + recoveryGain)
-    const shortage = totalCost > staminaWithRecovery
+    const interactive =
+      !this.busy && state.phase === 'planning' && !this.helpOpen
 
     DICE_ACTIONS.forEach((action, index) => {
       const x = index * CARD_STEP
@@ -1012,60 +1321,92 @@ export class DiceDuelView {
       const color = ACTION_COLOR[action]
       const placed = actionDice(state, 'player', action)
       const hasDice = placed.length > 0
+      const abilityDisabled =
+        action === 'ability' && !abilityAvailable(state)
+      const correctCounter =
+        (action === 'parry' || action === 'dodge') &&
+        state.intent.attack !== null &&
+        counters(action, state.intent.attack)
       const g = scene.add.graphics()
-      g.fillStyle(L.color.surface2, 1)
-      g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
-      g.fillStyle(color, 0.12)
-      g.fillRoundedRect(x + 6, 6, CARD_W - 12, 54, 10)
-      g.lineStyle(hasDice ? 3 : 2, hasDice ? L.color.gold : color, hasDice ? 1 : 0.7)
-      g.strokeRoundedRect(x, 0, CARD_W, CARD_H, 14)
+      if (abilityDisabled) {
+        g.fillStyle(L.color.surface, 1)
+        g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
+        g.fillStyle(L.color.mute, 0.1)
+        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 52, 10)
+        g.lineStyle(2, L.color.mute, 0.85)
+        g.strokeRoundedRect(x, 0, CARD_W, CARD_H, 14)
+      } else {
+        g.fillStyle(L.color.surface2, 1)
+        g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
+        g.fillStyle(correctCounter ? L.color.success : color, correctCounter ? 0.18 : 0.12)
+        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 52, 10)
+        const borderColor = correctCounter
+          ? L.color.success
+          : hasDice
+            ? L.color.gold
+            : color
+        g.lineStyle(
+          correctCounter || hasDice ? 3 : 2,
+          borderColor,
+          correctCounter || hasDice ? 1 : 0.75,
+        )
+        g.strokeRoundedRect(x, 0, CARD_W, CARD_H, 14)
+      }
       this.cardsContainer.add(g)
 
+      const titleColor = abilityDisabled
+        ? L.color.mute
+        : correctCounter
+          ? L.color.success
+          : L.color.ink
       const title = scene.add
-        .text(x + CARD_W / 2, 26, t(`dice.action.${action}`), {
+        .text(x + CARD_W / 2, 27, t(`dice.action.${action}`), {
           fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.ink),
+          fontSize: CARD_TITLE_FONT,
+          color: colorToCss(titleColor),
         })
         .setOrigin(0.5)
       this.cardsContainer.add(title)
 
       const slotLabel = scene.add
-        .text(x + 14, 54, t(`dice.slotLabel.${slot}`), {
+        .text(x + 12, 54, t(`dice.slotLabel.${slot}`), {
           fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(color),
+          fontSize: CARD_SLOT_FONT,
+          color: colorToCss(abilityDisabled ? L.color.mute : color),
         })
         .setOrigin(0, 0.5)
       this.cardsContainer.add(slotLabel)
 
       const cost = balance.dice.cost[action]
-      const costText = cost > 0 ? t('dice.cost', { cost }) : t('dice.costFree')
+      const costText =
+        cost > 0 ? t('dice.cost', { cost }) : t('dice.costFree')
       const costLabel = scene.add
-        .text(x + CARD_W - 14, 54, costText, {
+        .text(x + CARD_W - 12, 54, costText, {
           fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(cost > 0 ? L.color.xp : L.color.mute),
+          fontSize: CARD_SLOT_FONT,
+          color: colorToCss(
+            abilityDisabled ? L.color.mute : cost > 0 ? L.color.xp : L.color.dim,
+          ),
         })
         .setOrigin(1, 0.5)
       this.cardsContainer.add(costLabel)
 
       const desc = scene.add
-        .text(x + CARD_W / 2, 100, t(`dice.desc.${action}`), {
+        .text(x + CARD_W / 2, 76, t(`dice.desc.${action}`), {
           fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(L.color.dim),
+          fontSize: CARD_DESC_FONT,
+          color: colorToCss(abilityDisabled ? L.color.mute : L.color.dim),
           align: 'center',
           wordWrap: { width: CARD_W - 24, useAdvancedWrap: true },
         })
         .setOrigin(0.5, 0)
       this.cardsContainer.add(desc)
 
-      const preview = this.previewText(action, shortage)
+      const preview = this.previewText(action)
       const previewText = scene.add
-        .text(x + CARD_W / 2, 166, preview.text, {
+        .text(x + CARD_W / 2, 140, preview.text, {
           fontFamily: L.family.sans,
-          fontSize: L.font.small,
+          fontSize: CARD_PREVIEW_FONT,
           color: colorToCss(preview.color),
           align: 'center',
           wordWrap: { width: CARD_W - 20, useAdvancedWrap: true },
@@ -1078,7 +1419,11 @@ export class DiceDuelView {
           .zone(x + CARD_W / 2, CARD_H / 2, CARD_W, CARD_H)
           .setOrigin(0.5)
           .setInteractive()
-        zone.input!.cursor = this.selectedDie !== null ? 'pointer' : 'default'
+        zone.input!.cursor = abilityDisabled
+          ? 'not-allowed'
+          : this.selectedDie !== null
+            ? 'pointer'
+            : 'default'
         zone.on('pointerdown', () => this.handleCardClick(action))
         this.cardsContainer.add(zone)
       }
@@ -1140,8 +1485,13 @@ export class DiceDuelView {
               .setInteractive()
             zone.input!.cursor = 'grab'
             zone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-              if (this.busy || this.state.phase !== 'planning') return
-              this.pressDie = { index: dieIndex, x: pointer.x, y: pointer.y, moved: false }
+              if (this.helpOpen || this.busy || this.state.phase !== 'planning') return
+              this.pressDie = {
+                index: dieIndex,
+                x: pointer.x,
+                y: pointer.y,
+                moved: false,
+              }
             })
             chip.add(zone)
           }
@@ -1151,36 +1501,32 @@ export class DiceDuelView {
     })
   }
 
-  private previewText(
-    action: DiceActionId,
-    shortage: boolean,
-  ): { text: string; color: number } {
+  private previewText(action: DiceActionId): { text: string; color: number } {
     const state = this.state
     const sum = actionDice(state, 'player', action).reduce((a, b) => a + b, 0)
     if (action === 'fast' || action === 'power') {
       const preview = previewAttack(state, action)
-      const penalty = shortage ? balance.dice.attackPenaltyMultiplier : 1
-      let text = preview.countered
-        ? t('dice.preview.countered')
-        : sum > 0
-          ? t('dice.preview.pass', {
-              min: Math.floor(preview.min * penalty),
-              max: Math.floor(preview.max * penalty),
-            })
-          : t('dice.preview.noDice')
-      if (!preview.countered && shortage && sum > 0) {
-        text += `\n${t('dice.preview.half')}`
+      if (preview.countered) {
+        return { text: t('dice.preview.countered'), color: L.color.danger }
       }
-      return { text, color: preview.countered ? L.color.danger : L.color.success }
+      if (sum <= 0) {
+        return { text: t('dice.preview.noDice'), color: L.color.dim }
+      }
+      return {
+        text: t('dice.preview.pass', { min: preview.min, max: preview.max }),
+        color: L.color.success,
+      }
     }
     if (action === 'parry' || action === 'dodge') {
       const correct =
-        state.intent.attack !== null &&
-        ((action === 'parry' && state.intent.attack === 'fast') ||
-          (action === 'dodge' && state.intent.attack === 'power'))
+        state.intent.attack !== null && counters(action, state.intent.attack)
+      if (!correct) {
+        return { text: t('dice.preview.wrongCounter'), color: L.color.dim }
+      }
+      if (sum <= 0) {
+        return { text: t('dice.preview.riposteEmpty'), color: L.color.success }
+      }
       const preview = previewRiposte(state, action)
-      if (!correct) return { text: t('dice.preview.wrongCounter'), color: L.color.mute }
-      if (sum <= 0) return { text: t('dice.preview.riposteEmpty'), color: L.color.success }
       return {
         text: t('dice.preview.riposte', { min: preview.min, max: preview.max }),
         color: L.color.success,
@@ -1191,29 +1537,33 @@ export class DiceDuelView {
       const gain = balance.dice.recoveryGain[count - 1] ?? 0
       return gain > 0
         ? { text: t('dice.preview.recovery', { gain }), color: L.color.xp }
-        : { text: t('dice.preview.empty'), color: L.color.mute }
+        : { text: t('dice.preview.empty'), color: L.color.dim }
     }
     if (action === 'ability') {
-      const active = state.traits.player.includes(state.player.faction) && !shortage
+      if (!abilityAvailable(state)) {
+        return { text: t('dice.preview.abilityBanner'), color: L.color.mute }
+      }
       const name = traitName(TRAIT_KEYS[state.player.faction] ?? state.player.faction)
       return {
-        text: active
-          ? t('dice.preview.ability', { name })
-          : shortage
-            ? t('dice.preview.abilityOff')
-            : t('dice.preview.abilityInactive', { name }),
-        color: active ? L.color.gold : L.color.mute,
+        text: t('dice.preview.ability', { name }),
+        color: L.color.gold,
       }
     }
     if (action === 'peek') {
-      if (state.peeked) return { text: t('dice.preview.peeked'), color: L.color.gold }
-      if (state.focusUsed !== null) return { text: t('dice.preview.focusBusy'), color: L.color.mute }
+      if (state.peeked) {
+        return { text: t('dice.preview.peeked'), color: L.color.gold }
+      }
+      if (state.focusUsed !== null) {
+        return { text: t('dice.preview.focusBusy'), color: L.color.dim }
+      }
       return { text: t('dice.preview.peek'), color: L.color.gold }
     }
     if (state.focusUsed === 'reroll') {
       return { text: t('dice.preview.rerolled'), color: L.color.gold }
     }
-    if (state.focusUsed !== null) return { text: t('dice.preview.focusBusy'), color: L.color.mute }
+    if (state.focusUsed !== null) {
+      return { text: t('dice.preview.focusBusy'), color: L.color.dim }
+    }
     return { text: t('dice.preview.reroll'), color: L.color.gold }
   }
 
@@ -1222,7 +1572,7 @@ export class DiceDuelView {
     const baseX =
       side === 'player'
         ? PLAYER_CARD.x + (L.cardW * PLAYER_CARD.scale) / 2
-        : ENEMY_CARD.x + (L.cardW * PLAYER_CARD.scale) / 2
+        : ENEMY_CARD.x + (L.cardW * ENEMY_CARD.scale) / 2
     const baseY = PLAYER_CARD.y + 150 + offsetY
     const label = this.scene.add
       .text(baseX, baseY, text, {
@@ -1252,7 +1602,7 @@ export class DiceDuelView {
   spawnBanner(text: string, color: number = L.color.gold): void {
     if (this.destroyed) return
     const label = this.scene.add
-      .text(VIEW.W / 2, 246, text, {
+      .text(VIEW.W / 2, 320, text, {
         fontFamily: L.family.serif,
         fontSize: L.font.title,
         color: colorToCss(color),
@@ -1263,7 +1613,7 @@ export class DiceDuelView {
     this.floaterContainer.add(label)
     const tween = this.scene.tweens.add({
       targets: label,
-      y: 218,
+      y: 292,
       alpha: { from: 1, to: 0 },
       duration: 900,
       ease: 'Cubic.easeOut',
@@ -1279,10 +1629,12 @@ export class DiceDuelView {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    this.helpOpen = false
     this.scene.input.off('wheel', this.onWheel)
     this.scene.input.off('pointermove', this.onPointerMove)
     this.scene.input.off('pointerup', this.onPointerUp)
     this.scene.input.off('pointerupoutside', this.onPointerUp)
+    this.scene.input.keyboard?.off('keydown', this.onKeyDown)
     for (const entry of this.floats) {
       entry.tween.stop()
       if (!this.destroyed) entry.text.destroy()

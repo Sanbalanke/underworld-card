@@ -128,11 +128,12 @@
     "diceCount": 3,
     "dieSides": 6,
     "maxStamina": 6,
+    "roundStaminaRegen": 1,
     "cost": {
       "fast": 2,
-      "power": 3,
-      "parry": 1,
-      "dodge": 1,
+      "power": 4,
+      "parry": 2,
+      "dodge": 2,
       "ability": 2,
       "recovery": 0,
       "peek": 0,
@@ -155,6 +156,7 @@
     },
     "enemyLowHpRatio": 0.35,
     "enemyDefensiveShift": 25,
+    "telegraphSpread": 2,
     "resolveStepMs": 420,
     "resultDelayMs": 600
   },
