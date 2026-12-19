@@ -2,6 +2,7 @@ import { balance } from './balance.ts'
 import { loadCards } from './cards.ts'
 import { createCombat, type CombatState, type Side } from './combat.ts'
 import type { DungeonState } from './dungeon.ts'
+import { percentOf } from './percent.ts'
 import {
   MetaStore,
   type MetaRun,
@@ -186,6 +187,7 @@ export function startTournament(
   const tournament: MetaTournamentState = {
     pot: required,
     swaps: { random: 0, faction: 0 },
+    swapSpent: 0,
     roll: 0,
     enemyLine,
     results: [],
@@ -231,9 +233,10 @@ export function prepareTournamentRound(run: MetaRun): PreparedTournamentRound {
 
 /**
  * Commits a prepared relay result. A win advances to the next round and pays
- * that round's bet into the pot; the last win returns the whole pot. Any loss
- * ends the tournament and keeps the pot. Missing gold for the next bet also
- * ends it, because every round must be funded before it starts.
+ * that round's bet into the pot; the last win returns the whole pot, adds the
+ * flat win bonus and refunds part of every swap bought during the tournament.
+ * Any loss ends the tournament and keeps the pot. Missing gold for the next bet
+ * also ends it, because every round must be funded before it starts.
  */
 export function commitTournamentRound(
   store: MetaStore,
@@ -266,7 +269,10 @@ export function commitTournamentRound(
   }
 
   if (round >= tournamentRounds()) {
-    const payout = tournament.pot
+    const swapRefund = Math.floor(
+      percentOf(tournament.swapSpent ?? 0, balance.economy.tournamentSwapRefundPercent),
+    )
+    const payout = tournament.pot + balance.economy.tournamentWinBonus + swapRefund
     store.state.gold += payout
     tournament.payout = payout
     tournament.finished = true
@@ -374,6 +380,7 @@ export function swapTournamentCard(
   )
   tournament.roll += 1
   tournament.swaps[kind] += 1
+  tournament.swapSpent = (tournament.swapSpent ?? 0) + cost
   store.state.gold = gold - cost
   store.save()
 

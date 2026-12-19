@@ -65,6 +65,8 @@
     "swapRandomCost": 50,
     "swapFactionCost": 100,
     "tournamentBetPerRound": 100,
+    "tournamentWinBonus": 300,
+    "tournamentSwapRefundPercent": 50,
     "cardPriceRange": [150, 300],
     "shopSize": 3,
     "shopRerollStoneCost": 1,

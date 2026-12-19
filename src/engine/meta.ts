@@ -66,6 +66,8 @@ export interface MetaTournamentState {
   stopped?: TournamentStopReason
   /** Pot paid out on a 3/3 sweep; absent until the tournament is won. */
   payout?: number
+  /** Gold spent on swaps across the whole tournament, for the win refund. */
+  swapSpent?: number
 }
 
 /**
@@ -740,6 +742,9 @@ function validateTournamentState(value: unknown, path: string): string | null {
   }
   if (value.payout !== undefined && !isNonNegativeInteger(value.payout)) {
     return `${path}.payout must be a non-negative integer`
+  }
+  if (value.swapSpent !== undefined && !isNonNegativeInteger(value.swapSpent)) {
+    return `${path}.swapSpent must be a non-negative integer`
   }
 
   return null

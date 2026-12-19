@@ -172,7 +172,7 @@ export class TournamentScene extends Phaser.Scene {
     addSceneNav(this, SCENES.tournament, 38, navStartX)
 
     this.add
-      .text(VIEW.W - L.margin - 70, 28, t('common.gold', { gold: this.store.state.gold }), {
+      .text(VIEW.W - L.margin - 110, 28, t('common.gold', { gold: this.store.state.gold }), {
         fontFamily: L.family.serif,
         fontSize: L.font.h2,
         color: colorToCss(L.color.gold),
@@ -203,7 +203,10 @@ export class TournamentScene extends Phaser.Scene {
         levels: balance.tournament.borrowedLevelsByRound.join(' / '),
       }),
       t('tournament.bankBet', { bet }),
-      t('tournament.bankWin'),
+      t('tournament.bankWin', {
+        bonus: balance.economy.tournamentWinBonus,
+        refund: balance.economy.tournamentSwapRefundPercent,
+      }),
       t('tournament.swapsLine', {
         random: balance.economy.swapRandomCost,
         faction: balance.economy.swapFactionCost,

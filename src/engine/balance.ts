@@ -131,6 +131,10 @@ export interface EconomyConfig {
   swapRandomCost: number
   swapFactionCost: number
   tournamentBetPerRound: number
+  /** Extra gold paid on top of the pot for a 3/3 sweep. */
+  tournamentWinBonus: number
+  /** Percent of all swap spend returned on a 3/3 sweep. */
+  tournamentSwapRefundPercent: number
   cardPriceRange: number[]
   shopSize: number
   /** Stones charged for a manual shop reroll (SHOP-01). */

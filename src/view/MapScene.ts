@@ -177,6 +177,8 @@ export class MapScene extends Phaser.Scene {
   private overlay: Phaser.GameObjects.Container | null = null
   /** Global input hooks owned by the current overlay and removed on close. */
   private overlayCleanup: (() => void) | null = null
+  /** SEL-01: card chosen in the current picker; confirmation is the only deploy. */
+  private selectedInstanceId: string | null = null
   private backgroundName: SceneBackgroundName = 'dungeon1'
 
   constructor() {
@@ -206,6 +208,7 @@ export class MapScene extends Phaser.Scene {
     this.busy = false
     this.duel = null
     this.overlay = null
+    this.selectedInstanceId = null
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.duel?.screen.destroy()
@@ -764,11 +767,49 @@ export class MapScene extends Phaser.Scene {
   private clearOverlay(): void {
     this.overlayCleanup?.()
     this.overlayCleanup = null
+    this.selectedInstanceId = null
     if (this.overlay) {
       this.tweens.killTweensOf(this.overlay)
       this.overlay.destroy(true)
       this.overlay = null
     }
+  }
+
+  /** Chains another cleanup hook onto the overlay currently on screen. */
+  private addOverlayCleanup(cleanup: () => void): void {
+    const previous = this.overlayCleanup
+    this.overlayCleanup = () => {
+      previous?.()
+      cleanup()
+    }
+  }
+
+  /**
+   * SEL-01 keyboard shortcuts: Enter confirms the current choice, Esc clears it
+   * first and only then acts as "Back".
+   */
+  private bindPickerKeys(handlers: {
+    confirm: () => void
+    cancel: () => void
+  }): void {
+    const keyboard = this.input.keyboard
+    if (!keyboard) return
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.repeat) return
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        handlers.confirm()
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        handlers.cancel()
+      }
+    }
+
+    keyboard.on('keydown', onKeyDown)
+    this.addOverlayCleanup(() => keyboard.off('keydown', onKeyDown))
   }
 
   private overlayLayer(transparent = false): Phaser.GameObjects.Container {
@@ -901,6 +942,88 @@ export class MapScene extends Phaser.Scene {
     const left = VIEW.W / 2 - totalWidth / 2
     const top = VIEW.H / 2 - (rows * (CARD_H + 58)) / 2 + 38
 
+    const cards = new Map<
+      string,
+      {
+        view: CardView
+        ring: Phaser.GameObjects.Graphics
+        badge: Phaser.GameObjects.Container
+        baseY: number
+      }
+    >()
+
+    const confirmW = 380
+    const backW = 200
+    const buttonGap = 24
+    const buttonsLeft = VIEW.W / 2 - (confirmW + backW + buttonGap) / 2
+    const confirmX = buttonsLeft + backW + buttonGap + confirmW / 2
+    const backX = buttonsLeft + backW / 2
+
+    const back = (): void => {
+      this.clearOverlay()
+      this.busy = false
+    }
+
+    const confirmSelection = (): void => {
+      const cardId = this.selectedInstanceId
+      if (!cardId) return
+      audio.play('deploy')
+      this.clearOverlay()
+      this.rollTrap(node, cardId)
+    }
+
+    const confirm = addOutlineButton(this, {
+      x: confirmX,
+      y: 930,
+      width: confirmW,
+      height: 48,
+      label: t('map.confirmTrap'),
+      primary: true,
+      enabled: false,
+      disabledCursor: 'not-allowed',
+      pressSound: false,
+      parent: layer,
+      onClick: confirmSelection,
+    })
+
+    const selectHint = this.add
+      .text(confirmX + confirmW / 2 + 16, 930, t('map.selectHint'), {
+        fontFamily: L.family.sans,
+        fontSize: L.font.tiny,
+        color: colorToCss(L.color.mute),
+        shadow: TEXT_SHADOW,
+      })
+      .setOrigin(0, 0.5)
+    layer.add(selectHint)
+
+    const setSelection = (next: string | null): void => {
+      const previous = this.selectedInstanceId
+      if (previous === next) return
+      this.selectedInstanceId = next
+
+      if (previous) {
+        const entry = cards.get(previous)
+        if (entry) {
+          entry.view.setScale(CARD_SCALE)
+          entry.view.y = entry.baseY
+          entry.ring.setVisible(false)
+          entry.badge.setVisible(false)
+        }
+      }
+      if (next) {
+        const entry = cards.get(next)
+        if (entry) {
+          entry.view.setScale(CARD_SCALE * 1.04)
+          entry.view.y = entry.baseY - 8
+          entry.ring.setVisible(true)
+          entry.badge.setVisible(true)
+        }
+      }
+
+      confirm.setEnabled(next !== null)
+      selectHint.setVisible(next === null)
+    }
+
     cardIds.forEach((cardId, index) => {
       const column = index % columns
       const row = Math.floor(index / columns)
@@ -911,9 +1034,8 @@ export class MapScene extends Phaser.Scene {
       card
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => {
-          audio.play('deploy')
-          this.clearOverlay()
-          this.rollTrap(node, cardId)
+          audio.play('press')
+          setSelection(this.selectedInstanceId === cardId ? null : cardId)
         })
       layer.add(card)
 
@@ -921,6 +1043,25 @@ export class MapScene extends Phaser.Scene {
       ring.lineStyle(3, L.color.gold, 0.9)
       ring.strokeRoundedRect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, 16)
       layer.add(ring)
+
+      const selectRing = this.add.graphics()
+      selectRing.lineStyle(8, L.color.gold, 0.22)
+      selectRing.strokeRoundedRect(x - 12, y - 12, CARD_W + 24, CARD_H + 24, 22)
+      selectRing.lineStyle(4, L.color.gold, 1)
+      selectRing.strokeRoundedRect(x - 9, y - 9, CARD_W + 18, CARD_H + 18, 20)
+      selectRing.setVisible(false)
+      layer.add(selectRing)
+
+      const badge = this.addPickerBadge(
+        layer,
+        x + CARD_W / 2,
+        y + 52,
+        t('map.selected'),
+        L.color.gold,
+      )
+      badge.setVisible(false)
+
+      cards.set(cardId, { view: card, ring: selectRing, badge, baseY: y })
 
       const runCard = run.dungeon.cards.find((entry) => entry.cardId === cardId)
       if (runCard) {
@@ -939,15 +1080,20 @@ export class MapScene extends Phaser.Scene {
     })
 
     addOutlineButton(this, {
-      x: VIEW.W / 2,
+      x: backX,
       y: 930,
-      width: 220,
+      width: backW,
       height: 48,
       label: t('map.back'),
       parent: layer,
-      onClick: () => {
-        this.clearOverlay()
-        this.busy = false
+      onClick: back,
+    })
+
+    this.bindPickerKeys({
+      confirm: confirmSelection,
+      cancel: () => {
+        if (this.selectedInstanceId) setSelection(null)
+        else back()
       },
     })
   }
@@ -978,7 +1124,8 @@ export class MapScene extends Phaser.Scene {
     this.buildDuelPickerHeader(layer, node, enemyName)
     const updatePreview = this.buildDuelEnemyPanel(layer, run, enemy, enemyName)
     this.buildDuelCardGrid(layer, node, run, cardIds, updatePreview)
-    updatePreview(cardIds[0] ?? null)
+    // SEL-01: nothing is picked yet, so the panel starts on its empty state.
+    updatePreview(null)
   }
 
   private buildDuelPickerHeader(
@@ -1330,6 +1477,101 @@ export class MapScene extends Phaser.Scene {
       drawScrollBar()
     }
 
+    let hoveredId: string | null = null
+    const entries = new Map<
+      string,
+      {
+        view: CardView
+        ring: Phaser.GameObjects.Graphics
+        badge: Phaser.GameObjects.Container
+        baseY: number
+      }
+    >()
+
+    const confirmW = 380
+    const backW = 200
+    const buttonGap = 24
+    const buttonsLeft =
+      PICKER_RIGHT_EDGE / 2 - (confirmW + backW + buttonGap) / 2
+    const confirmX = buttonsLeft + backW + buttonGap + confirmW / 2
+    const backX = buttonsLeft + backW / 2
+
+    const back = (): void => {
+      this.clearOverlay()
+      this.busy = false
+    }
+
+    const confirmSelection = (): void => {
+      const cardId = this.selectedInstanceId
+      if (!cardId) return
+      audio.play('deploy')
+      this.clearOverlay()
+      this.startDuel(node, cardId)
+    }
+
+    const confirm = addOutlineButton(this, {
+      x: confirmX,
+      y: VIEW.H - 52,
+      width: confirmW,
+      height: 52,
+      label: t('map.confirmFight'),
+      primary: true,
+      enabled: false,
+      disabledCursor: 'not-allowed',
+      pressSound: false,
+      parent: layer,
+      onClick: confirmSelection,
+    })
+
+    const selectHint = this.add
+      .text(
+        confirmX + confirmW / 2 + 16,
+        VIEW.H - 52,
+        t('map.selectHint'),
+        {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(L.color.mute),
+          shadow: TEXT_SHADOW,
+        },
+      )
+      .setOrigin(0, 0.5)
+    layer.add(selectHint)
+
+    /**
+     * SEL-01: the picked card is the only thing a grid click changes. The
+     * confirmation button owns the actual deploy, and the preview stays pinned
+     * to the selection while hover only drives the preview without one.
+     */
+    const setSelection = (next: string | null): void => {
+      const previous = this.selectedInstanceId
+      if (previous === next) return
+      this.selectedInstanceId = next
+
+      if (previous) {
+        const entry = entries.get(previous)
+        if (entry) {
+          entry.view.setScale(CARD_SCALE)
+          entry.view.y = entry.baseY
+          entry.ring.setVisible(false)
+          entry.badge.setVisible(false)
+        }
+      }
+      if (next) {
+        const entry = entries.get(next)
+        if (entry) {
+          entry.view.setScale(CARD_SCALE * 1.04)
+          entry.view.y = entry.baseY - 8
+          entry.ring.setVisible(true)
+          entry.badge.setVisible(true)
+        }
+      }
+
+      confirm.setEnabled(next !== null)
+      selectHint.setVisible(next === null)
+      updatePreview(next ?? hoveredId)
+    }
+
     run.dungeon.cards.forEach((card, index) => {
       const column = index % PICKER_COLUMNS
       const row = Math.floor(index / PICKER_COLUMNS)
@@ -1362,16 +1604,46 @@ export class MapScene extends Phaser.Scene {
         ring.strokeRoundedRect(x - 5, y - 5, CARD_W + 10, CARD_H + 10, 18)
         cardLayer.add(ring)
 
+        const selectRing = this.add.graphics()
+        selectRing.lineStyle(8, L.color.gold, 0.22)
+        selectRing.strokeRoundedRect(x - 12, y - 12, CARD_W + 24, CARD_H + 24, 22)
+        selectRing.lineStyle(4, L.color.gold, 1)
+        selectRing.strokeRoundedRect(x - 9, y - 9, CARD_W + 18, CARD_H + 18, 20)
+        selectRing.setVisible(false)
+        cardLayer.add(selectRing)
+
+        const badge = this.addPickerBadge(
+          cardLayer,
+          x + CARD_W / 2,
+          y + 52,
+          t('map.selected'),
+          L.color.gold,
+        )
+        badge.setVisible(false)
+        entries.set(card.cardId, {
+          view,
+          ring: selectRing,
+          badge,
+          baseY: y,
+        })
+
         view
           .setInteractive({ useHandCursor: true })
           .on('pointerover', (pointer: Phaser.Input.Pointer) => {
-            if (inViewport(pointer)) updatePreview(card.cardId)
+            if (!inViewport(pointer)) return
+            hoveredId = card.cardId
+            if (this.selectedInstanceId === null) updatePreview(card.cardId)
+          })
+          .on('pointerout', () => {
+            if (hoveredId === card.cardId) hoveredId = null
+            if (this.selectedInstanceId === null) updatePreview(hoveredId)
           })
           .on('pointerup', (pointer: Phaser.Input.Pointer) => {
             if (dragMoved || !inViewport(pointer)) return
-            audio.play('deploy')
-            this.clearOverlay()
-            this.startDuel(node, card.cardId)
+            audio.play('press')
+            setSelection(
+              this.selectedInstanceId === card.cardId ? null : card.cardId,
+            )
           })
       } else {
         cardLayer.add(
@@ -1413,16 +1685,13 @@ export class MapScene extends Phaser.Scene {
     }
 
     addOutlineButton(this, {
-      x: PICKER_RIGHT_EDGE / 2,
+      x: backX,
       y: VIEW.H - 52,
-      width: 220,
+      width: backW,
       height: 52,
       label: t('map.back'),
       parent: layer,
-      onClick: () => {
-        this.clearOverlay()
-        this.busy = false
-      },
+      onClick: back,
     })
 
     const onWheel = (
@@ -1455,12 +1724,20 @@ export class MapScene extends Phaser.Scene {
     this.input.on('pointerdown', onPointerDown)
     this.input.on('pointermove', onPointerMove)
     this.input.on('pointerup', onPointerUp)
-    this.overlayCleanup = () => {
+    this.addOverlayCleanup(() => {
       this.input.off('wheel', onWheel)
       this.input.off('pointerdown', onPointerDown)
       this.input.off('pointermove', onPointerMove)
       this.input.off('pointerup', onPointerUp)
-    }
+    })
+
+    this.bindPickerKeys({
+      confirm: confirmSelection,
+      cancel: () => {
+        if (this.selectedInstanceId) setSelection(null)
+        else back()
+      },
+    })
   }
 
   private addPickerBadge(
@@ -1469,7 +1746,7 @@ export class MapScene extends Phaser.Scene {
     top: number,
     label: string,
     color: number,
-  ): void {
+  ): Phaser.GameObjects.Container {
     const text = this.add
       .text(0, 0, label, {
         fontFamily: L.family.sans,
@@ -1482,9 +1759,9 @@ export class MapScene extends Phaser.Scene {
     const bg = this.add
       .rectangle(0, 0, width, PICKER_BADGE_H, color, 0.16)
       .setStrokeStyle(1.5, color, 0.8)
-    parent.add(
-      this.add.container(cx, top + PICKER_BADGE_H / 2, [bg, text]),
-    )
+    const badge = this.add.container(cx, top + PICKER_BADGE_H / 2, [bg, text])
+    parent.add(badge)
+    return badge
   }
 
   private enemyCardVm(
@@ -1818,11 +2095,11 @@ export class MapScene extends Phaser.Scene {
     duel.screen = screen
     this.duel = duel
 
-    this.overlayCleanup = () => {
+    this.addOverlayCleanup(() => {
       for (const timer of duel.timers) timer.remove(false)
       duel.timers.length = 0
       screen.destroy()
-    }
+    })
 
     if (state.winner !== null) {
       duel.locked = true
