@@ -1,16 +1,23 @@
 import { balance } from './balance.ts'
 import { loadCards } from './cards.ts'
-import { createCombat, type CombatState, type Side } from './combat.ts'
+import type { Side } from './combat.ts'
+import { advanceDiceRound, replacePlayerCombatant } from './diceCombat.ts'
 import type { DungeonState } from './dungeon.ts'
 import { percentOf } from './percent.ts'
 import {
   MetaStore,
   type MetaRun,
   type MetaState,
+  type MetaTournamentDuelState,
+  type MetaTournamentRelayState,
   type MetaTournamentState,
   type TournamentStopReason,
 } from './meta.ts'
-import { runRelay, type RelayResult } from './relay.ts'
+import {
+  beginRelayDuel,
+  createRelayState,
+  finishRelayDuel,
+} from './relay.ts'
 import { mulberry32 } from './rng.ts'
 import type { RunCard } from './runStats.ts'
 import type { Card, Faction } from './types.ts'
@@ -40,10 +47,14 @@ export interface TournamentSwapResult {
 }
 
 export interface PreparedTournamentRound {
-  /** Engine result of the whole relay; committed after the view plays it. */
-  relay: RelayResult
-  /** Fresh combats with the same entry HP/seed, one per relay duel. */
-  replays: CombatState[]
+  /** Live dice relay of the current round; persisted with the tournament run. */
+  relay: MetaTournamentRelayState
+  /** Current dice duel snapshot of the active pair. */
+  current: MetaTournamentDuelState
+}
+
+export interface TournamentRelayOptions {
+  seed?: number
 }
 
 export interface TournamentResolution {
@@ -164,6 +175,7 @@ function beginRound(run: MetaRun, round: number): void {
   run.dungeon = rosterState(playerLine, run.seed, round)
   tournament.enemyLine = enemyLine
   tournament.swaps = { random: 0, faction: 0 }
+  tournament.relay = undefined
 }
 
 /**
@@ -211,28 +223,65 @@ export function startTournament(
 }
 
 /**
- * Runs the relay engine for the current round and exposes replayable versions
- * of every duel. The relay is deterministic, so replaying each duel from its
- * stored entry HP and the same seed shows exactly the committed result.
+ * Returns the persisted dice relay of the current round, creating it and the
+ * first duel when the battle has not started yet. Traits are off (T-15) and
+ * every duel is resolved by `diceCombat.ts`; the exact dice state lives in
+ * `tournament.relay.current` so a reload continues from the same round.
  */
-export function prepareTournamentRound(run: MetaRun): PreparedTournamentRound {
+export function ensureTournamentRelay(
+  run: MetaRun,
+  options: TournamentRelayOptions = {},
+): MetaTournamentRelayState {
   const tournament = tournamentOf(run)
   if (tournament.finished) throw new Error('tournament is already finished')
-
-  const relay = runRelay(run.dungeon.cards, tournament.enemyLine, { seed: run.seed })
-  const replays = relay.duels.map((duel) =>
-    createCombat(
-      { ...duel.combat.player, hp: duel.playerEntryHp },
-      { ...duel.combat.enemy, hp: duel.enemyEntryHp },
-      { seed: run.seed },
-    ),
-  )
-
-  return { relay, replays }
+  tournament.relay ??= createRelayState()
+  if (tournament.relay.winner === null && tournament.relay.current === null) {
+    beginRelayDuel(
+      tournament.relay,
+      run.dungeon.cards,
+      tournament.enemyLine,
+      { seed: options.seed ?? run.seed },
+    )
+  }
+  return tournament.relay
 }
 
 /**
- * Commits a prepared relay result. A win advances to the next round and pays
+ * Brings a persisted relay back to a playable planning state: finishes any
+ * duel whose dice state already has a winner, advances a resolved round, and
+ * starts the next duel when needed.
+ */
+export function settleTournamentRelay(
+  run: MetaRun,
+  options: TournamentRelayOptions = {},
+): MetaTournamentRelayState {
+  const tournament = tournamentOf(run)
+  if (tournament.finished) throw new Error('tournament is already finished')
+  const relay = ensureTournamentRelay(run, options)
+  const seed = options.seed ?? run.seed
+
+  while (
+    relay.winner === null &&
+    relay.current !== null &&
+    relay.current.dice.winner !== null
+  ) {
+    finishRelayDuel(relay, run.dungeon.cards, tournament.enemyLine, { seed })
+  }
+  if (
+    relay.winner === null &&
+    relay.current !== null &&
+    relay.current.dice.phase === 'resolved'
+  ) {
+    advanceDiceRound(relay.current.dice)
+  }
+  if (relay.winner === null && relay.current === null) {
+    beginRelayDuel(relay, run.dungeon.cards, tournament.enemyLine, { seed })
+  }
+  return relay
+}
+
+/**
+ * Commits the finished relay. A win advances to the next round and pays
  * that round's bet into the pot; the last win returns the whole pot, adds the
  * flat win bonus and refunds part of every swap bought during the tournament.
  * Any loss ends the tournament and keeps the pot. Missing gold for the next bet
@@ -241,16 +290,19 @@ export function prepareTournamentRound(run: MetaRun): PreparedTournamentRound {
 export function commitTournamentRound(
   store: MetaStore,
   run: MetaRun,
-  relay: RelayResult,
+  relay: { winner: Side | null },
 ): TournamentResolution {
   const tournament = tournamentOf(run)
   if (tournament.finished) throw new Error('tournament is already finished')
+  const winner = relay.winner
+  if (winner === null) throw new Error('relay is not finished')
 
   const round = run.round
   const size = lineSize(round)
-  tournament.results.push({ round, size, winner: relay.winner })
+  tournament.results.push({ round, size, winner })
+  tournament.relay = undefined
 
-  if (relay.winner === 'enemy') {
+  if (winner === 'enemy') {
     tournament.finished = true
     tournament.wonAll = false
     tournament.stopped = 'loss'
@@ -258,7 +310,7 @@ export function commitTournamentRound(
     store.recordRound(run)
     return {
       round,
-      winner: relay.winner,
+      winner,
       pot: tournament.pot,
       payout: 0,
       finished: true,
@@ -281,7 +333,7 @@ export function commitTournamentRound(
     store.recordRound(run)
     return {
       round,
-      winner: relay.winner,
+      winner,
       pot: tournament.pot,
       payout,
       finished: true,
@@ -300,7 +352,7 @@ export function commitTournamentRound(
     store.recordRound(run)
     return {
       round,
-      winner: relay.winner,
+      winner,
       pot: tournament.pot,
       payout: 0,
       finished: true,
@@ -317,7 +369,7 @@ export function commitTournamentRound(
 
   return {
     round,
-    winner: relay.winner,
+    winner,
     pot: tournament.pot,
     payout: 0,
     finished: false,
@@ -359,8 +411,22 @@ export function swapTournamentCard(
     return { ok: false, reason: 'no-active-run', cost, gold }
   }
 
+  const relay = tournament.relay
+  if (
+    relay &&
+    (relay.winner !== null ||
+      (relay.current !== null &&
+        (relay.current.dice.winner !== null ||
+          relay.current.dice.phase !== 'planning')))
+  ) {
+    return { ok: false, reason: 'finished', cost, gold }
+  }
+
   const rng = mulberry32(run.seed + run.round + tournament.roll)
-  const slot = Math.floor(rng() * line.length)
+  // CBT-05: swaps replace the active fighter of the relay (the first fighter
+  // before the battle starts, the one currently fighting mid-relay).
+  const slot = relay ? Math.min(relay.playerIndex, line.length - 1) : 0
+  const previous = line[slot]
   const pool = regularPool()
   const candidates =
     kind === 'faction' && faction
@@ -372,12 +438,36 @@ export function swapTournamentCard(
     return { ok: false, reason: 'no-candidate', cost, gold }
   }
 
-  line[slot] = rented(
+  const replacement = rented(
     card,
     borrowedLevel(run.round),
     slot,
     `t${run.round}s${tournament.roll}`,
   )
+  line[slot] = replacement
+
+  if (relay?.current && previous) {
+    const dice = relay.current.dice
+    delete relay.playerStamina[previous.cardId]
+    relay.playerStamina[replacement.cardId] = balance.dice.maxStamina
+    replacePlayerCombatant(
+      dice,
+      {
+        cardId: replacement.cardId,
+        faction: replacement.faction,
+        cls: replacement.cls,
+        atk: replacement.atk,
+        maxHp: replacement.maxHp,
+        hp: replacement.maxHp,
+        dmg: replacement.dmg,
+        speed: replacement.speed,
+        level: replacement.level,
+      },
+      balance.dice.maxStamina,
+    )
+    relay.current.playerEntryHp = replacement.hp
+  }
+
   tournament.roll += 1
   tournament.swaps[kind] += 1
   tournament.swapSpent = (tournament.swapSpent ?? 0) + cost

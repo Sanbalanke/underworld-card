@@ -2460,3 +2460,75 @@ warning». (3) В `balance.json` для возврата 40–60% дополни
 перенормируются: куб можно вернуть в лоток, а резолв просто спишет стоимость до 0
 без штрафа ×½. (3) Тест `diceCombat.test.ts` со старой семантикой ×½ обновлён под
 гейт без прогона; при следующем запуске стоит убедиться, что он зелёный.
+
+---
+
+## CBT-05 — турнир на dice-бое (1v1→2v2→3v3)
+
+**Дата/коммит.** 20.12.2026. Коммит `[CBT-05]`.
+
+**Что сделано.**
+- `src/engine/diceCombat.ts`: добавлены `traitsDisabled` (T-15: все трейты выключены,
+  `hasTrait`/`abilityAvailable` возвращают false, способность не активируется и
+  отклоняет кубы), `playerStamina` (перенос выносливости между дуэлями) и
+  `replacePlayerCombatant` (замена активного бойца в середине дуэли с пересчётом
+  инициативы по скорости и seeded coin flip при равенстве). `resolveRound` проверяет
+  `abilityAvailable` для способности.
+- `src/engine/relay.ts`: турнирная эстафета переведена на stateful dice-хелперы
+  `createRelayState`/`beginRelayDuel`/`finishRelayDuel` (трейты off, сид
+  `run.seed + duel`, перенос HP и выносливости, запись статистики, авто-старт следующей
+  дуэли); `runRelay`/`playTournamentRound` используют тот же движок для headless-прогонов.
+- `src/engine/tournamentMeta.ts`: `ensureTournamentRelay`/`settleTournamentRelay`
+  (создание/довосстановление relay), `commitTournamentRound` принимает relay и чистит
+  `tournament.relay`; `swapTournamentCard` заменяет активного бойца эстафеты (до боя —
+  слот 0, в бою — `relay.playerIndex`), обновляет `relay.playerStamina`,
+  `relay.current.playerEntryHp` и `DiceCombatState` через `replacePlayerCombatant`;
+  замены в бою запрещены вне планирования.
+- `src/engine/meta.ts`: типы `MetaTournamentRelayState`/`MetaTournamentDuelState` и
+  валидация `tournament.relay` (индексы, дуэль, выносливость, статистика, записи дуэлей,
+  текущий `DiceCombatState`); `relay` сохраняется и восстанавливается в сейве.
+- `src/view/diceRunner.ts`: общий аниматор `animateDiceRound`/`applyDiceEvent`/`TRAIT_TYPES`,
+  вынесенный из `MapScene`; `MapScene` и `TournamentScene` используют его (reveal →
+  удары по инициативе → riposte/Break → итоги, 1x/2x, без таймера).
+- `src/view/DiceDuelView.ts`: опциональные `title`/`subtitle` и `setSubtitle` для
+  турнирной шапки; причина недоступной способности — «В турнире трейты выключены» при
+  `traitsDisabled`; превью способности проверяется раньше нехватки выносливости.
+- `src/view/TournamentScene.ts`: полностью переписан на dice-поток — `ensureTournamentRelay`/
+  `settleTournamentRelay`, `DiceDuelView` с заголовком «Турнир · раунд X/3 · дуэль N/M»
+  и строкой банк/ставка/замены, общий `animateDiceRound`, persist relay после каждого
+  изменения и resume из сейва, модальное окно замен в бою (случайная/фракция, закрытие
+  ✕/scrim/Esc), финиш дуэли через `finishRelayDuel`, затем `resolveRound`/
+  `commitTournamentRound`; старый `CombatRunner`/`prepareTournamentRound` в турнире не
+  используются.
+- `src/locales/{ru,en}.json`: строки `tournament.battleLine`, `tournament.swapsButton`,
+  `tournament.swapActive`, `dice.preview.abilityTournament`; в `dice.help.staminaText`
+  добавлено правило турнира; `tournament.relay` обновлён под round X/3.
+- `src/engine/relay.test.ts`: существующие тесты переписаны под dice-семантику
+  (HP×5-совместимые статы, contest/Break/трейты off, перенос HP/выносливости, 1v1→3v3,
+  замены, банк/выплата). Новых тестов не добавлялось.
+- Документация: `docs/combat-spec.md` §1/§3.1/§3.2/§7, `docs/balance-report.md` шапка и
+  §14 (винрейты турнира как есть, без тюнинга), `docs/tickets.md` (CBT-05 ✅ DONE,
+  очередь), этот DEVLOG.
+
+**Проверка.** `npx tsc --noEmit` — чисто; `npx vitest run` — 28 файлов / 339 тестов
+проходят. Турнирный симулятор (`N=1000`, без замен, `autoPlayDiceDuel`): раунд 1 —
+40.8%, раунд 2 — 43.9% среди дошедших (408), раунд 3 — 46.9% среди дошедших (179),
+sweep 3/3 — 8.4% (84/1000), всего 3084 дуэли. `balance.json`/`factionBalance.json`
+не менялись. Ручная браузерная приёмка (бой турнира в раундах 1/2/3, help-оверлей,
+замены в бою, resume, RU/EN) этим агентом не выполнялась — проверены движок/тесты и
+статически раскладка/строки; живой проход остаётся за пользователем.
+
+**Что осталось неоднозначным.** (1) Враг по-прежнему не имеет отдельного метра
+выносливости: планировщик проверяет стоимость своих карт в пределах бюджета
+`maxStamina`, как в данжах CBT-04; на текущих числах все веса укладываются.
+(2) Замена в бою даёт новому бойцу свежие HP и полную выносливость (прежний боец
+выбывает из линии без возврата), а инициатива пересчитывается по скоростям с новым
+seeded coin flip при равенстве — тикет не уточнял судьбу прежней выносливости
+заменённого бойца. (3) «HP переносится между дуэлями и раундами» из тикета
+реализовано как перенос остатка HP между дуэлями внутри раунда; новый раунд по
+требованию «новая аренда» начинает с полных HP/выносливости (между раундами HP не
+переносится, т.к. бойцы новые). (4) `runRelay`/`playTournamentRound` оставлены как
+headless API и используют тот же dice-движок; старый тик-луп `combat.ts`/`CombatRunner`
+остаётся для легаси-сцен/демо, но не для турнира. (5) Винрейты турнира — справочные,
+с автопилотом и без замен; тюнинг запрещён тикетом.
+

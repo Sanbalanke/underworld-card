@@ -314,7 +314,10 @@
     "limitReached": "Round limit reached",
     "notEnoughGold": "Not enough gold ({cost})",
     "left": "Left: {left}",
-    "relay": "Relay · round {round} · duel {index}/{total}",
+    "swapsButton": "Swaps · {left}",
+    "swapActive": "Replace active fighter: {name}",
+    "relay": "Tournament · round {round}/{rounds} · duel {index}/{total}",
+    "battleLine": "Bank: {pot} · bet {bet} · swaps: random {random}, faction {faction}",
     "log": "Combat log",
     "speed": "Speed: {speed}x",
     "won": "Tournament won",
@@ -489,6 +492,7 @@
       "rerolled": "Dice rerolled",
       "reroll": "Reroll 2 dice",
       "abilityBanner": "Faction banner required",
+      "abilityTournament": "Traits are disabled in the tournament",
       "lowStamina": "Not enough stamina (need {cost})"
     },
     "traitActive": "Trait: {name}",
@@ -521,7 +525,7 @@
       "placementTitle": "Placing dice",
       "placementText": "Drag a die onto a card or select a die and click a card. Place all 3 dice and press “Confirm move”. Dice on attack, defense, recovery and ability can be moved; focus dice are locked.",
       "staminaTitle": "Stamina and Break",
-      "staminaText": "Stamina no longer regenerates automatically between rounds. A card is available only if its cost (fast attack 3, heavy 4, defense and ability 2; recovery, peek and reroll 0) fits your current stamina; otherwise it is grey and rejects dice. Recovery grants +1/+3/+5 before costs are paid (capped at max). Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled."
+      "staminaText": "Stamina no longer regenerates automatically between rounds. A card is available only if its cost (fast attack 3, heavy 4, defense and ability 2; recovery, peek and reroll 0) fits your current stamina; otherwise it is grey and rejects dice. Recovery grants +1/+3/+5 before costs are paid (capped at max). Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled. Traits are disabled in the tournament, so ability is unavailable."
     },
     "banner": {
       "reveal": "Placement revealed"

@@ -106,6 +106,10 @@ export interface DiceDuelScreenOptions {
   onToggleSpeed: () => void
   onChange: () => void
   onConfirm: () => void
+  /** Optional title override (tournament battle header). */
+  title?: string
+  /** Optional secondary line under the title (tournament bank/bet/swaps). */
+  subtitle?: string
 }
 
 export interface DiceDuelRefreshOptions {
@@ -136,6 +140,7 @@ export class DiceDuelView {
   private readonly scrollZone: Phaser.GameObjects.Zone
   private readonly confirm: ReturnType<typeof addOutlineButton>
   private readonly speedButton: ReturnType<typeof addOutlineButton>
+  private readonly subtitleText: Phaser.GameObjects.Text | null = null
   private readonly floats = new Set<FloatEntry>()
 
   private speed: number
@@ -169,9 +174,10 @@ export class DiceDuelView {
         .text(
           VIEW.W / 2,
           44,
-          options.nodeType === 'boss'
-            ? t('map.bossTitle', { column: options.column })
-            : t('map.duelTitle', { column: options.column }),
+          options.title ??
+            (options.nodeType === 'boss'
+              ? t('map.bossTitle', { column: options.column })
+              : t('map.duelTitle', { column: options.column })),
           {
             fontFamily: L.family.serif,
             fontSize: L.font.title,
@@ -182,6 +188,16 @@ export class DiceDuelView {
         )
         .setOrigin(0.5),
     )
+    if (options.subtitle) {
+      this.subtitleText = scene.add
+        .text(VIEW.W / 2, 86, options.subtitle, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.dim),
+        })
+        .setOrigin(0.5)
+      this.layer.add(this.subtitleText)
+    }
 
     // Help opens above the combat window; it sits left of the speed control.
     addOutlineButton(scene, {
@@ -733,6 +749,10 @@ export class DiceDuelView {
   setSpeed(speed: number): void {
     this.speed = speed
     this.speedButton.setLabel(t('map.speedLabel', { speed }))
+  }
+
+  setSubtitle(text: string): void {
+    this.subtitleText?.setText(text)
   }
 
   setBusy(busy: boolean): void {
@@ -1457,6 +1477,17 @@ export class DiceDuelView {
     const state = this.state
     const sum = actionDice(state, 'player', action).reduce((a, b) => a + b, 0)
     const cost = balance.dice.cost[action]
+    // Tournament trait-off is the primary reason the ability card is greyed.
+    if (action === 'ability' && !abilityAvailable(state)) {
+      return {
+        text: t(
+          state.traitsDisabled
+            ? 'dice.preview.abilityTournament'
+            : 'dice.preview.abilityBanner',
+        ),
+        color: L.color.mute,
+      }
+    }
     if (
       state.phase === 'planning' &&
       cost > 0 &&
@@ -1508,9 +1539,6 @@ export class DiceDuelView {
         : { text: t('dice.preview.empty'), color: L.color.dim }
     }
     if (action === 'ability') {
-      if (!abilityAvailable(state)) {
-        return { text: t('dice.preview.abilityBanner'), color: L.color.mute }
-      }
       const name = traitName(TRAIT_KEYS[state.player.faction] ?? state.player.faction)
       return {
         text: t('dice.preview.ability', { name }),

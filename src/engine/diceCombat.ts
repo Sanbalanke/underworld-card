@@ -138,6 +138,10 @@ export interface DiceCombatOptions {
   enemyArtifacts?: ArtifactLoadout
   /** Optional dungeon-specific override of `balance.dice.enemySplitWeights`. */
   enemySplitWeights?: DiceSplitWeights
+  /** T-15: tournament duels disable every faction trait (ability card off). */
+  traitsDisabled?: boolean
+  /** Starting player stamina carried from a previous tournament duel. */
+  playerStamina?: number
 }
 
 export type DiceCombatPhase = 'planning' | 'resolved' | 'finished'
@@ -152,6 +156,8 @@ export interface DiceCombatState {
   traits: Record<Side, Faction[]>
   artifacts: Record<Side, ArtifactLoadout>
   enemySplitWeights: DiceSplitWeights
+  /** True in tournament duels where all faction traits are switched off. */
+  traitsDisabled: boolean
   revived: Record<Side, boolean>
   dead: Record<Side, boolean>
   stats: Record<Side, CombatStats>
@@ -205,11 +211,13 @@ function dedupe(factions: Faction[]): Faction[] {
 }
 
 function hasTrait(state: DiceCombatState, side: Side, faction: Faction): boolean {
+  if (state.traitsDisabled) return false
   return state.traits[side].includes(faction)
 }
 
 /** True when the player's faction trait is active (faction banner, TR-01). */
 export function abilityAvailable(state: DiceCombatState): boolean {
+  if (state.traitsDisabled) return false
   return hasTrait(state, 'player', state.player.faction)
 }
 
@@ -658,6 +666,7 @@ export function createDiceCombat(
   const playerSpeed = combatSpeed(player)
   const enemySpeed = combatSpeed(enemy)
 
+  const traitsDisabled = options.traitsDisabled ?? false
   const state: DiceCombatState = {
     seed,
     rngSeed: seed,
@@ -666,14 +675,15 @@ export function createDiceCombat(
     player: cloneCombatant(player),
     enemy: cloneCombatant(enemy),
     traits: {
-      player: dedupe(options.playerTraits ?? []),
-      enemy: dedupe(options.enemyTraits ?? []),
+      player: traitsDisabled ? [] : dedupe(options.playerTraits ?? []),
+      enemy: traitsDisabled ? [] : dedupe(options.enemyTraits ?? []),
     },
     artifacts: {
       player: options.playerArtifacts ?? [],
       enemy: options.enemyArtifacts ?? [],
     },
     enemySplitWeights: options.enemySplitWeights ?? balance.dice.enemySplitWeights,
+    traitsDisabled,
     revived: { player: false, enemy: false },
     dead: { player: false, enemy: false },
     stats: {
@@ -697,7 +707,10 @@ export function createDiceCombat(
     revealed: false,
     peeked: false,
     focusUsed: null,
-    stamina: balance.dice.maxStamina,
+    stamina: Math.max(
+      0,
+      Math.min(balance.dice.maxStamina, options.playerStamina ?? balance.dice.maxStamina),
+    ),
     maxStamina: balance.dice.maxStamina,
     breakMeter: 0,
     enemyStunned: false,
@@ -735,6 +748,42 @@ export function createDiceCombat(
   startRound(state)
 
   return state
+}
+
+/**
+ * Swaps the player combatant mid-duel (tournament active-fighter swap, CBT-05):
+ * keeps the enemy, round, dice placement and Break, replaces the fighter with
+ * its fresh stats/HP and optional carried stamina, and recomputes initiative
+ * from the new speeds (tie stays a seeded coin flip).
+ */
+export function replacePlayerCombatant(
+  state: DiceCombatState,
+  combatant: Combatant,
+  stamina?: number,
+): void {
+  state.player = cloneCombatant(combatant)
+  if (stamina !== undefined) {
+    state.stamina = Math.max(0, Math.min(state.maxStamina, stamina))
+  }
+  const playerSpeed = combatSpeed(state.player)
+  const enemySpeed = combatSpeed(state.enemy)
+  if (playerSpeed === enemySpeed) {
+    const roll = nextRandom(state)
+    const first: Side = roll >= COIN_FLIP_THRESHOLD ? 'player' : 'enemy'
+    state.initiative = {
+      first,
+      playerSpeed,
+      enemySpeed,
+      tieBreak: 'coinFlip',
+      roll,
+    }
+  } else {
+    state.initiative = {
+      first: playerSpeed > enemySpeed ? 'player' : 'enemy',
+      playerSpeed,
+      enemySpeed,
+    }
+  }
 }
 
 function hordeBonus(state: DiceCombatState, side: Side): number {
@@ -990,7 +1039,7 @@ export function resolveRound(state: DiceCombatState): boolean {
     totalCost += balance.dice.cost[action]
   }
   const hasAbility = playerActions.includes('ability')
-  const abilityActive = hasAbility
+  const abilityActive = hasAbility && abilityAvailable(state)
   state.stamina = Math.max(0, state.stamina - totalCost)
   state.events.push({ type: 'stamina', side: 'player', value: state.stamina })
 

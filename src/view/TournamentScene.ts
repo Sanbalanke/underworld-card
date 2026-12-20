@@ -1,43 +1,56 @@
 import Phaser from 'phaser'
 import { balance } from '../engine/balance.ts'
 import { loadCards } from '../engine/cards.ts'
-import type { Combatant, CombatState, Side } from '../engine/combat.ts'
-import { MetaStore, type MetaRun } from '../engine/meta.ts'
+import type { Combatant } from '../engine/combat.ts'
+import {
+  advanceDiceRound,
+  canConfirm,
+  resolveRound,
+  type DiceCombatState,
+} from '../engine/diceCombat.ts'
+import {
+  MetaStore,
+  type MetaRun,
+  type MetaTournamentDuelState,
+  type MetaTournamentRelayState,
+} from '../engine/meta.ts'
 import {
   canStartTournament,
   commitTournamentRound,
+  ensureTournamentRelay,
   isTournamentRun,
-  prepareTournamentRound,
+  settleTournamentRelay,
   startTournament,
   swapTournamentCard,
   tournamentBet,
   tournamentRounds,
   type ActiveTournamentRun,
-  type PreparedTournamentRound,
   type TournamentResolution,
   type TournamentSwapKind,
 } from '../engine/tournamentMeta.ts'
+import { finishRelayDuel } from '../engine/relay.ts'
 import { baseCardId } from '../engine/squad.ts'
 import type { Card, Faction } from '../engine/types.ts'
 import { cardName as localizedCardName, factionName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
-import { CombatRunner } from './combatRunner.ts'
-import { EventFeed } from './eventFeed.ts'
+import { addAudioToggle } from './audioToggle.ts'
+import { DiceDuelView } from './DiceDuelView.ts'
+import { animateDiceRound } from './diceRunner.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
+import { addLocaleToggle } from './localeToggle.ts'
 import { addSceneNav } from './navBar.ts'
 import {
   FACTION_COLORS,
   colorToCss,
   defaultSpeed,
-  formatEvent,
   otherSpeed,
   type SideNames,
 } from './presentation.ts'
 import { SCENES } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
-import { audio, playCombatEventSound } from './audio.ts'
+import { audio } from './audio.ts'
 import {
   beginScene,
   markOverlay,
@@ -53,8 +66,6 @@ const CARD_W = L.cardW * CARD_SCALE
 const CARD_H = L.cardH * CARD_SCALE
 const CARD_GAP = 24
 const CARD_TOP = 230
-const DUEL_SCALE = 0.86
-const DUEL_RESULT_DELAY_MS = 520
 
 const PANEL_W = 1640
 const PANEL_H = 900
@@ -68,24 +79,34 @@ const CONTENT_WIDTH = PANEL_W - L.panelPad * 2
 const LEFT_HALF_CENTER = (PANEL_LEFT + PANEL_CENTER_X) / 2
 const RIGHT_HALF_CENTER = (PANEL_CENTER_X + PANEL_RIGHT) / 2
 
+/** Swap control sits to the left of the help/speed buttons in the duel header. */
+const SWAP_BUTTON_X = 1340
+const SWAP_BUTTON_Y = 48
+const SWAP_BUTTON_W = 150
+const SWAP_BUTTON_H = 44
+
 const FACTIONS: readonly Faction[] = ['light', 'darkness', 'horde', 'demon']
 
-interface DuelView {
+interface BattleView {
   layer: Phaser.GameObjects.Container
-  state: CombatState
+  screen: DiceDuelView
+  state: DiceCombatState
   names: SideNames
-  feed: EventFeed
-  cards: Record<Side, CardView>
-  log: Phaser.GameObjects.Text
-  runner: CombatRunner
-  highlights: Record<Side, Phaser.GameObjects.Rectangle>
-  soundCursor: number
+  relay: MetaTournamentRelayState
+  current: MetaTournamentDuelState
+  speed: number
+  locked: boolean
+  timers: Phaser.Time.TimerEvent[]
+  swapButton: ReturnType<typeof addOutlineButton>
+  swapModal: Phaser.GameObjects.Container | null
+  swapModalCleanup: (() => void) | null
 }
 
 /**
  * Tournament meta view. Rentals, pot, swaps and round resolution live in
  * `tournamentMeta.ts`; this scene only renders the saved run and forwards
- * decisions through `MetaStore`, which autosaves after every step.
+ * decisions through `MetaStore`, which autosaves after every step. Tournament
+ * duels run through the shared dice combat (CBT-01..05), not `CombatRunner`.
  */
 export class TournamentScene extends Phaser.Scene {
   private store!: MetaStore
@@ -94,9 +115,7 @@ export class TournamentScene extends Phaser.Scene {
   private factionChoice: Faction = 'light'
   private speed = defaultSpeed()
   private busy = false
-  private relay: PreparedTournamentRound | null = null
-  private relayIndex = 0
-  private duel: DuelView | null = null
+  private battle: BattleView | null = null
 
   constructor() {
     super(SCENES.tournament)
@@ -113,14 +132,11 @@ export class TournamentScene extends Phaser.Scene {
     attachAutosaveIndicator(this, this.store)
     this.cards = loadCards()
     this.busy = false
-    this.relay = null
-    this.relayIndex = 0
-    this.duel = null
+    this.battle = null
     this.run = isTournamentRun(this.store.state.run) ? this.store.state.run : null
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.duel?.runner.stop()
-      this.duel = null
+      this.destroyBattle()
     })
 
     this.buildBackground()
@@ -133,6 +149,21 @@ export class TournamentScene extends Phaser.Scene {
 
     if (run.tournament.finished) {
       this.buildResults(run)
+      return
+    }
+
+    if (run.tournament.relay !== undefined) {
+      // Resumed battle: keep the shared header toggles reachable even though
+      // the round panel is replaced by the dice duel overlay.
+      addAudioToggle(this)
+      addLocaleToggle(this)
+      const relay = settleTournamentRelay(run, { seed: run.seed })
+      this.store.recordRound(run)
+      if (relay.winner !== null) {
+        this.resolveRound(run, relay)
+        return
+      }
+      this.showBattle(run, relay)
       return
     }
 
@@ -260,14 +291,36 @@ export class TournamentScene extends Phaser.Scene {
     }
   }
 
+  private swapsLeft(run: ActiveTournamentRun): { random: number; faction: number } {
+    return {
+      random: Math.max(
+        0,
+        balance.tournament.swapsPerRound.random - run.tournament.swaps.random,
+      ),
+      faction: Math.max(
+        0,
+        balance.tournament.swapsPerRound.faction - run.tournament.swaps.faction,
+      ),
+    }
+  }
+
+  private headerLine(run: ActiveTournamentRun): string {
+    const left = this.swapsLeft(run)
+    return t('tournament.battleLine', {
+      pot: run.tournament.pot,
+      bet: tournamentBet(),
+      random: left.random,
+      faction: left.faction,
+    })
+  }
+
   private buildRound(run: ActiveTournamentRun): void {
     const tournament = run.tournament
     const total = tournamentRounds()
-    const bet = tournamentBet()
 
     this.buildHeader(
       t('tournament.roundHeader', { round: run.round, total }),
-      t('tournament.bankLine', { pot: tournament.pot, bet }),
+      this.headerLine(run),
     )
 
     this.add
@@ -510,248 +563,517 @@ export class TournamentScene extends Phaser.Scene {
   }
 
   private beginBattle(): void {
-    if (!this.run || !isTournamentRun(this.run) || this.busy) return
+    if (!this.run || !isTournamentRun(this.run) || this.busy || this.battle) return
 
     this.busy = true
     audio.play('deploy')
-    this.relay = prepareTournamentRound(this.run)
-    this.relayIndex = 0
-    this.showNextDuel()
-  }
-
-  private showNextDuel(): void {
-    const prepared = this.relay
-    const run = this.run
-    if (!prepared || !run || !isTournamentRun(run)) return
-
-    const state = prepared.replays[this.relayIndex]
-    if (!state) {
-      this.finishRelay()
+    const relay = ensureTournamentRelay(this.run, { seed: this.run.seed })
+    this.store.recordRound(this.run)
+    if (relay.winner !== null) {
+      this.busy = false
+      this.resolveRound(this.run, relay)
       return
     }
+    this.showBattle(this.run, relay)
+  }
 
+  private duelCount(run: ActiveTournamentRun): number {
+    return run.dungeon.cards.length + run.tournament.enemyLine.length - 1
+  }
+
+  private showBattle(run: ActiveTournamentRun, relay: MetaTournamentRelayState): void {
+    const current = relay.current
+    if (!current) {
+      if (relay.winner !== null) {
+        this.resolveRound(run, relay)
+        return
+      }
+      return
+    }
+    this.destroyBattle()
+
+    const state = current.dice
     const names: SideNames = {
       player: this.cardName(state.player.cardId),
       enemy: this.cardName(state.enemy.cardId),
     }
-    const layer = this.add.container(0, 0)
-
+    const layer = this.add.container(0, 0).setDepth(100)
     layer.add(
       this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.84)
+        .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.82)
         .setInteractive(),
     )
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, VIEW.H / 2, 1500, 860, L.color.surface)
-        .setStrokeStyle(L.panel.strongStrokeWidth, L.color.line),
-    )
-    layer.add(
-      this.add
-        .text(
-          VIEW.W / 2,
-          158,
-          t('tournament.relay', {
-            round: run.round,
-            index: this.relayIndex + 1,
-            total: prepared.replays.length,
-          }),
-          {
-            fontFamily: L.family.serif,
-            fontSize: L.font.title,
-            color: colorToCss(L.color.gold),
-          },
-        )
-        .setOrigin(0.5),
-    )
 
-    const initiative = state.events.find((event) => event.type === 'initiative')
-    if (initiative) {
-      layer.add(
-        this.add
-          .text(VIEW.W / 2, 198, formatEvent(initiative, names), {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.gold),
-          })
-          .setOrigin(0.5),
-      )
-    }
-
-    const cardY = 240
-    const playerX = VIEW.W / 2 - 140 - L.cardW * DUEL_SCALE
-    const enemyX = VIEW.W / 2 + 140
-    const centerY = cardY + (L.cardH * DUEL_SCALE) / 2
-    const highlightWidth = L.cardW * DUEL_SCALE + 16
-    const highlightHeight = L.cardH * DUEL_SCALE + 16
-
-    const highlights: Record<Side, Phaser.GameObjects.Rectangle> = {
-      player: this.add
-        .rectangle(
-          playerX + (L.cardW * DUEL_SCALE) / 2,
-          centerY,
-          highlightWidth,
-          highlightHeight,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
-      enemy: this.add
-        .rectangle(
-          enemyX + (L.cardW * DUEL_SCALE) / 2,
-          centerY,
-          highlightWidth,
-          highlightHeight,
-          L.color.gold,
-          0,
-        )
-        .setStrokeStyle(4, L.color.gold, 0),
-    }
-    layer.add(highlights.player)
-    layer.add(highlights.enemy)
-
-    const playerCard = new CardView(
-      this,
-      playerX,
-      cardY,
-      this.duelVm(state.player, names.player),
-      DUEL_SCALE,
-    )
-    const enemyCard = new CardView(
-      this,
-      enemyX,
-      cardY,
-      this.duelVm(state.enemy, names.enemy),
-      DUEL_SCALE,
-    )
-    layer.add(playerCard)
-    layer.add(enemyCard)
-
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, centerY, 'VS', {
-          fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.mute),
-        })
-        .setOrigin(0.5),
-    )
-
-    layer.add(
-      this.add
-        .rectangle(VIEW.W / 2, 820, 1200, 190, L.color.surface2)
-        .setStrokeStyle(2, L.color.line),
-    )
-    layer.add(
-      this.add.text(VIEW.W / 2 - 580, 742, t('tournament.log'), {
-        fontFamily: L.family.serif,
-        fontSize: L.font.h2,
-        color: colorToCss(L.color.ink),
-      }),
-    )
-    const log = this.add.text(VIEW.W / 2 - 580, 775, '', {
-      fontFamily: L.family.mono,
-      fontSize: L.font.small,
-      color: colorToCss(L.color.dim),
-      lineSpacing: 3,
-      wordWrap: { width: 1160, useAdvancedWrap: true },
-    })
-    layer.add(log)
-
-    const speedButton = addOutlineButton(this, {
-      x: VIEW.W / 2 + 560,
-      y: 158,
-      width: 220,
-      height: 48,
-      label: t('tournament.speed', { speed: this.speed }),
-      onClick: () => {
-        const duel = this.duel
-        if (!duel) return
-        duel.runner.setSpeed(otherSpeed(duel.runner.currentSpeed))
-        this.speed = duel.runner.currentSpeed
-        speedButton.setLabel(t('tournament.speed', { speed: this.speed }))
-      },
-    })
-    layer.add(speedButton.container)
-
-    const feed = new EventFeed(names, 8)
-    const runner = new CombatRunner(state, {
-      tickMs: balance.combat.tickMs,
-      speed: this.speed,
-      onTick: () => this.refreshDuel(),
-      onFinish: () => this.finishDuel(),
-    })
-
-    this.duel = {
+    const battle: BattleView = {
       layer,
+      screen: null as unknown as DiceDuelView,
       state,
       names,
-      feed,
-      cards: { player: playerCard, enemy: enemyCard },
-      log,
-      runner,
-      highlights,
-      soundCursor: 0,
+      relay,
+      current,
+      speed: this.speed,
+      locked: false,
+      timers: [],
+      swapButton: null as unknown as ReturnType<typeof addOutlineButton>,
+      swapModal: null,
+      swapModalCleanup: null,
     }
 
+    const left = this.swapsLeft(run)
+    const screen = new DiceDuelView(this, {
+      layer,
+      state,
+      nodeType: 'enemy',
+      column: run.round,
+      names,
+      playerVm: (hpOverride) => this.duelVm(battle.state.player, battle.names.player, hpOverride),
+      enemyVm: (hpOverride) => this.duelVm(battle.state.enemy, battle.names.enemy, hpOverride),
+      speed: battle.speed,
+      onToggleSpeed: () => {
+        if (this.battle !== battle) return
+        battle.speed = otherSpeed(battle.speed)
+        this.speed = battle.speed
+        battle.screen.setSpeed(battle.speed)
+      },
+      onChange: () => this.persistBattle(battle),
+      onConfirm: () => this.confirmBattle(battle),
+      title: t('tournament.relay', {
+        round: run.round,
+        rounds: tournamentRounds(),
+        index: relay.duel,
+        total: this.duelCount(run),
+      }),
+      subtitle: this.headerLine(run),
+    })
+    battle.screen = screen
+
+    battle.swapButton = addOutlineButton(this, {
+      x: SWAP_BUTTON_X,
+      y: SWAP_BUTTON_Y,
+      width: SWAP_BUTTON_W,
+      height: SWAP_BUTTON_H,
+      label: t('tournament.swapsButton', { left: left.random + left.faction }),
+      parent: layer,
+      pressSound: false,
+      enabled: this.canSwapAny(run, battle),
+      onClick: () => this.openSwapModal(battle),
+    })
+
+    this.battle = battle
+    this.busy = false
     revealLayer(this, layer)
-    this.refreshDuel()
-    runner.start()
-  }
 
-  private refreshDuel(): void {
-    const duel = this.duel
-    if (!duel) return
-
-    const update = duel.feed.drain(duel.state.events)
-    if (update.added.length > 0) duel.log.setText(update.lines.join('\n'))
-
-    for (; duel.soundCursor < duel.state.events.length; duel.soundCursor += 1) {
-      const event = duel.state.events[duel.soundCursor]
-      if (event) playCombatEventSound(event)
-    }
-
-    duel.cards.player.refresh(this.duelVm(duel.state.player, duel.names.player))
-    duel.cards.enemy.refresh(this.duelVm(duel.state.enemy, duel.names.enemy))
-
-    for (const side of ['player', 'enemy'] as const) {
-      const active = !duel.state.winner && duel.state.turn === side
-      duel.highlights[side].setFillStyle(L.color.gold, active ? 0.1 : 0)
-      duel.highlights[side].setStrokeStyle(4, L.color.gold, active ? 1 : 0)
+    // Restore a persisted resolved/finished state just in case the scene was
+    // reloaded between the animation landing and the saved round advancing.
+    if (state.winner !== null) {
+      battle.locked = true
+      screen.setBusy(true)
+      this.scheduleBattle(battle, Math.max(200, Math.round(balance.dice.resolveStepMs / battle.speed)), () =>
+        this.finishBattleDuel(battle),
+      )
+    } else if (state.phase !== 'planning') {
+      battle.locked = true
+      screen.setBusy(true)
+      advanceDiceRound(state)
+      battle.locked = false
+      screen.clearSelection()
+      screen.setBusy(false)
+      this.persistBattle(battle)
     }
   }
 
-  private finishDuel(): void {
-    const duel = this.duel
-    if (!duel) return
+  private canSwapAny(run: ActiveTournamentRun, battle: BattleView): boolean {
+    if (battle.locked) return false
+    const left = this.swapsLeft(run)
+    const gold = this.store.state.gold
+    return (
+      (left.random > 0 && gold >= balance.economy.swapRandomCost) ||
+      (left.faction > 0 && gold >= balance.economy.swapFactionCost)
+    )
+  }
 
-    duel.runner.stop()
-    this.time.delayedCall(DUEL_RESULT_DELAY_MS, () => {
-      if (this.duel !== duel) return
-      this.tweens.killTweensOf(duel.layer)
-      duel.layer.destroy(true)
-      this.duel = null
-      this.relayIndex += 1
-      this.showNextDuel()
+  private persistBattle(battle: BattleView): void {
+    const run = this.run
+    if (!run || this.battle !== battle) return
+    this.store.recordRound(run)
+  }
+
+  private scheduleBattle(battle: BattleView, delay: number, fn: () => void): void {
+    const timer = this.time.delayedCall(delay, () => {
+      const index = battle.timers.indexOf(timer)
+      if (index >= 0) battle.timers.splice(index, 1)
+      if (this.battle !== battle || !this.run) return
+      fn()
+    })
+    battle.timers.push(timer)
+  }
+
+  private confirmBattle(battle: BattleView): void {
+    if (this.battle !== battle || battle.locked || !this.run) return
+    const state = battle.state
+    if (state.phase !== 'planning' || !canConfirm(state)) return
+    const before = { player: state.player.hp, enemy: state.enemy.hp }
+    if (!resolveRound(state)) return
+    battle.locked = true
+    battle.screen.setBusy(true)
+    battle.screen.refresh({ hp: before, active: state.initiative.first })
+    this.updateBattleChrome(battle)
+    const events = state.events.slice(state.resolveStart)
+    animateDiceRound({
+      state,
+      screen: battle.screen,
+      events,
+      before,
+      speed: () => battle.speed,
+      isAlive: () => this.battle === battle && this.run !== null,
+      schedule: (delay, fn) => this.scheduleBattle(battle, delay, fn),
+      onDone: () => {
+        battle.screen.refresh({
+          hp: { player: state.player.hp, enemy: state.enemy.hp },
+          active: null,
+        })
+        if (state.winner !== null) {
+          const delay = Math.max(200, Math.round(balance.dice.resultDelayMs / battle.speed))
+          this.scheduleBattle(battle, delay, () => this.finishBattleDuel(battle))
+          return
+        }
+        advanceDiceRound(state)
+        battle.locked = false
+        battle.screen.clearSelection()
+        battle.screen.setBusy(false)
+        this.updateBattleChrome(battle)
+        this.persistBattle(battle)
+      },
     })
   }
 
-  private finishRelay(): void {
+  private updateBattleChrome(battle: BattleView): void {
     const run = this.run
-    const prepared = this.relay
-    if (!run || !prepared || !isTournamentRun(run)) return
+    if (!run || !isTournamentRun(run)) return
+    const left = this.swapsLeft(run)
+    battle.screen.setSubtitle(this.headerLine(run))
+    battle.swapButton.setLabel(
+      t('tournament.swapsButton', { left: left.random + left.faction }),
+    )
+    battle.swapButton.setEnabled(this.canSwapAny(run, battle))
+  }
 
-    const resolution = commitTournamentRound(this.store, run, prepared.relay)
-    this.relay = null
+  private finishBattleDuel(battle: BattleView): void {
+    const run = this.run
+    if (this.battle !== battle || !run || !isTournamentRun(run)) return
 
-    // A finished tournament has its own screen with the pot result and the
-    // localized results/actions, so reload straight into it.
+    const relay = battle.relay
+    finishRelayDuel(relay, run.dungeon.cards, run.tournament.enemyLine, {
+      seed: run.seed,
+    })
+    this.destroyBattle()
+
+    if (relay.winner !== null) {
+      this.store.recordRound(run)
+      this.resolveRound(run, relay)
+      return
+    }
+
+    this.store.recordRound(run)
+    if (relay.current) {
+      this.showBattle(run, relay)
+    }
+  }
+
+  private resolveRound(run: ActiveTournamentRun, relay: MetaTournamentRelayState): void {
+    const resolution = commitTournamentRound(this.store, run, relay)
+    this.destroyBattle()
+    this.busy = false
+
     if (resolution.finished) {
       restartScene(this)
       return
     }
-
     this.showRoundResult(resolution)
+  }
+
+  private openSwapModal(battle: BattleView): void {
+    if (this.battle !== battle || battle.locked) return
+    if (battle.swapModal) {
+      this.closeSwapModal(battle)
+      return
+    }
+    const run = this.run
+    if (!run || !isTournamentRun(run)) return
+
+    const modal = this.add.container(0, 0)
+    modal.setDepth(1000)
+    battle.layer.add(modal)
+    battle.layer.bringToTop(modal)
+    battle.swapModal = modal
+
+    const panelW = 820
+    const panelH = 560
+    const panelX = VIEW.W / 2
+    const panelY = VIEW.H / 2
+    const panelLeft = panelX - panelW / 2
+    const panelTop = panelY - panelH / 2
+
+    const scrim = this.add
+      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x05030a, 0.78)
+      .setInteractive()
+    scrim.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const inside =
+        pointer.x >= panelLeft &&
+        pointer.x <= panelLeft + panelW &&
+        pointer.y >= panelTop &&
+        pointer.y <= panelTop + panelH
+      if (!inside) this.closeSwapModal(battle)
+    })
+    modal.add(scrim)
+
+    const g = this.add.graphics()
+    g.fillStyle(L.color.surface, 0.98)
+    g.fillRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
+    g.lineStyle(L.panel.strongStrokeWidth, L.color.gold, 1)
+    g.strokeRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
+    g.lineStyle(1, L.color.line, 1)
+    g.lineBetween(panelLeft + 32, panelTop + 84, panelLeft + panelW - 32, panelTop + 84)
+    modal.add(g)
+
+    const blocker = this.add
+      .rectangle(panelX, panelY, panelW, panelH, 0xffffff, 0.001)
+      .setInteractive()
+    blocker.on('pointerdown', () => {
+      // Keep clicks inside the modal from bubbling to the scrim.
+    })
+    modal.add(blocker)
+
+    modal.add(
+      this.add
+        .text(panelLeft + 36, panelTop + 44, t('tournament.swaps'), {
+          fontFamily: L.family.serif,
+          fontSize: L.font.h2,
+          color: colorToCss(L.color.gold),
+        })
+        .setOrigin(0, 0.5),
+    )
+
+    addOutlineButton(this, {
+      x: panelLeft + panelW - 56,
+      y: panelTop + 44,
+      width: 48,
+      height: 42,
+      label: '✕',
+      fontSize: '22px',
+      pressSound: false,
+      parent: modal,
+      onClick: () => this.closeSwapModal(battle),
+    })
+
+    modal.add(
+      this.add
+        .text(
+          panelLeft + 36,
+          panelTop + 108,
+          t('tournament.swapActive', {
+            name: this.cardName(battle.state.player.cardId),
+          }),
+          {
+            fontFamily: L.family.serif,
+            fontSize: L.font.body,
+            color: colorToCss(L.color.ink),
+          },
+        )
+        .setOrigin(0, 0.5),
+    )
+
+    modal.add(
+      this.add
+        .text(
+          panelX,
+          panelTop + 146,
+          t('tournament.swapsHint', {
+            random: balance.economy.swapRandomCost,
+            faction: balance.economy.swapFactionCost,
+          }),
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.small,
+            color: colorToCss(L.color.dim),
+            align: 'center',
+            wordWrap: { width: panelW - 72, useAdvancedWrap: true },
+          },
+        )
+        .setOrigin(0.5, 0),
+    )
+
+    const left = this.swapsLeft(run)
+    const gold = this.store.state.gold
+    const randomAvailable =
+      left.random > 0 && gold >= balance.economy.swapRandomCost && !battle.locked
+    const factionAvailable =
+      left.faction > 0 && gold >= balance.economy.swapFactionCost && !battle.locked
+
+    const randomNote =
+      left.random <= 0
+        ? t('tournament.limitReached')
+        : gold < balance.economy.swapRandomCost
+          ? t('tournament.notEnoughGold', { cost: balance.economy.swapRandomCost })
+          : t('tournament.left', { left: left.random })
+    const factionNote =
+      left.faction <= 0
+        ? t('tournament.limitReached')
+        : gold < balance.economy.swapFactionCost
+          ? t('tournament.notEnoughGold', { cost: balance.economy.swapFactionCost })
+          : t('tournament.left', { left: left.faction })
+
+    addOutlineButton(this, {
+      x: panelX - 200,
+      y: panelTop + 276,
+      width: 320,
+      height: 60,
+      label: t('tournament.swapRandom', { cost: balance.economy.swapRandomCost }),
+      parent: modal,
+      enabled: randomAvailable,
+      fontSize: L.font.body,
+      onClick: () => this.tryBattleSwap(battle, 'random'),
+    })
+    modal.add(
+      this.add
+        .text(panelX - 200, panelTop + 318, randomNote, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(randomAvailable ? L.color.success : L.color.mute),
+        })
+        .setOrigin(0.5),
+    )
+
+    addOutlineButton(this, {
+      x: panelX + 200,
+      y: panelTop + 276,
+      width: 320,
+      height: 60,
+      label: t('tournament.swapFaction', { cost: balance.economy.swapFactionCost }),
+      parent: modal,
+      enabled: factionAvailable,
+      fontSize: L.font.body,
+      onClick: () => this.tryBattleSwap(battle, 'faction'),
+    })
+    modal.add(
+      this.add
+        .text(panelX + 200, panelTop + 318, factionNote, {
+          fontFamily: L.family.sans,
+          fontSize: L.font.tiny,
+          color: colorToCss(factionAvailable ? L.color.success : L.color.mute),
+        })
+        .setOrigin(0.5),
+    )
+
+    const footer = this.add
+      .text(panelX, panelTop + 390, '', {
+        fontFamily: L.family.sans,
+        fontSize: L.font.small,
+        color: colorToCss(FACTION_COLORS[this.factionChoice]),
+      })
+      .setOrigin(0.5)
+    modal.add(footer)
+
+    const chips: Array<{
+      faction: Faction
+      rect: Phaser.GameObjects.Rectangle
+      label: Phaser.GameObjects.Text
+    }> = []
+
+    const paint = (): void => {
+      for (const chip of chips) {
+        const selected = chip.faction === this.factionChoice
+        chip.rect.setFillStyle(selected ? L.color.overlay : L.color.surface2)
+        chip.rect.setStrokeStyle(
+          2,
+          selected ? FACTION_COLORS[chip.faction] : L.color.line,
+        )
+        chip.label.setColor(colorToCss(selected ? L.color.ink : L.color.dim))
+      }
+      footer
+        .setText(t('tournament.factionChoice', { faction: factionName(this.factionChoice) }))
+        .setColor(colorToCss(FACTION_COLORS[this.factionChoice]))
+    }
+
+    FACTIONS.forEach((faction, index) => {
+      const x = panelX - 270 + index * 180
+      const rect = this.add
+        .rectangle(
+          x,
+          panelTop + 448,
+          160,
+          44,
+          faction === this.factionChoice ? L.color.overlay : L.color.surface2,
+        )
+        .setStrokeStyle(2, L.color.line)
+        .setInteractive({ useHandCursor: true })
+      rect.on('pointerdown', () => {
+        this.factionChoice = faction
+        paint()
+      })
+      modal.add(rect)
+
+      const label = this.add
+        .text(x, panelTop + 448, factionName(faction), {
+          fontFamily: L.family.sans,
+          fontSize: L.font.small,
+          color: colorToCss(L.color.dim),
+        })
+        .setOrigin(0.5)
+      modal.add(label)
+      chips.push({ faction, rect, label })
+    })
+    paint()
+
+    const keyboard = this.input.keyboard
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      this.closeSwapModal(battle)
+    }
+    keyboard?.on('keydown', onKeyDown)
+    battle.swapModalCleanup = () => {
+      keyboard?.off('keydown', onKeyDown)
+      battle.swapModal = null
+      if (modal.active) modal.destroy(true)
+    }
+  }
+
+  private closeSwapModal(battle: BattleView): void {
+    const cleanup = battle.swapModalCleanup
+    battle.swapModalCleanup = null
+    battle.swapModal = null
+    cleanup?.()
+  }
+
+  private tryBattleSwap(battle: BattleView, kind: TournamentSwapKind): void {
+    const run = this.run
+    if (this.battle !== battle || battle.locked || !run || !isTournamentRun(run)) return
+
+    const result = swapTournamentCard(this.store, run, kind, this.factionChoice)
+    if (!result.ok) return
+    audio.play('press')
+    this.closeSwapModal(battle)
+    battle.names.player = this.cardName(battle.state.player.cardId)
+    battle.screen.refresh()
+    this.updateBattleChrome(battle)
+    this.persistBattle(battle)
+  }
+
+  private destroyBattle(): void {
+    const battle = this.battle
+    if (!battle) return
+    for (const timer of battle.timers) timer.remove(false)
+    battle.timers.length = 0
+    const cleanup = battle.swapModalCleanup
+    battle.swapModalCleanup = null
+    battle.swapModal = null
+    cleanup?.()
+    battle.screen.destroy()
+    this.tweens.killTweensOf(battle.layer)
+    battle.layer.destroy(true)
+    this.battle = null
   }
 
   private showRoundResult(resolution: TournamentResolution): void {
@@ -945,7 +1267,7 @@ export class TournamentScene extends Phaser.Scene {
     }
   }
 
-  private duelVm(combatant: Combatant, name: string): CardVM {
+  private duelVm(combatant: Combatant, name: string, hpOverride?: number): CardVM {
     return {
       id: combatant.cardId,
       name,
@@ -953,7 +1275,7 @@ export class TournamentScene extends Phaser.Scene {
       cls: combatant.cls,
       level: combatant.level ?? 1,
       atk: combatant.atk,
-      hp: combatant.hp,
+      hp: hpOverride ?? combatant.hp,
       maxHp: combatant.maxHp,
       dmg: combatant.dmg,
       speed: combatant.speed,

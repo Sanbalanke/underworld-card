@@ -42,7 +42,6 @@ import {
   advanceDiceRound,
   canConfirm,
   resolveRound,
-  type DiceEvent,
 } from '../engine/diceCombat.ts'
 import { COIN_FLIP_THRESHOLD, mulberry32 } from '../engine/rng.ts'
 import {
@@ -51,7 +50,7 @@ import {
   canEnterDungeon,
   squadRunCards,
 } from '../engine/squad.ts'
-import type { Card, CombatClass, Faction } from '../engine/types.ts'
+import type { Card, CombatClass } from '../engine/types.ts'
 import { xpFromHits } from '../engine/xp.ts'
 import { cardName as localizedCardName, className, factionName, t, traitName } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
@@ -59,6 +58,7 @@ import { attachAutosaveIndicator } from './autosave.ts'
 import { addCampaignVictoryOverlay } from './campaignVictory.ts'
 import { clampScroll, dragScroll } from './collectionLayout.ts'
 import { DiceDuelView } from './DiceDuelView.ts'
+import { TRAIT_TYPES, animateDiceRound } from './diceRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import { addSceneNav } from './navBar.ts'
@@ -128,14 +128,6 @@ const PICKER_VIEW_BOTTOM = VIEW.H - 96
 const PICKER_GRID_TOP = PICKER_VIEW_TOP + 16
 const PICKER_BADGE_H = 24
 const PICKER_RIGHT_EDGE = PANEL_X - L.edge
-
-/** TR-01 trait names shown on the enemy info panel. */
-const TRAIT_TYPES: Record<Faction, string> = {
-  light: 'suppress',
-  darkness: 'revive',
-  horde: 'berserk',
-  demon: 'steal',
-}
 
 const NODE_GLYPHS: Record<GraphNodeType, string> = {
   entrance: '⚒',
@@ -2146,185 +2138,30 @@ export class MapScene extends Phaser.Scene {
     duel.screen.setBusy(true)
     duel.screen.refresh({ hp: before, active: state.initiative.first })
     const events = state.events.slice(state.resolveStart)
-    this.animateDuelRound(duel, events, before)
-  }
-
-  private animateDuelRound(
-    duel: DuelView,
-    events: readonly DiceEvent[],
-    before: { player: number; enemy: number },
-  ): void {
-    const state = duel.prepared.dice
-    const shown: Record<Side, number> = { player: before.player, enemy: before.enemy }
-    const threshold = balance.dice.breakThreshold
-    let cursor = 0
-
-    const stepDelay = (): number =>
-      Math.max(120, Math.round(balance.dice.resolveStepMs / duel.speed))
-
-    const finishRound = (): void => {
-      if (this.duel !== duel || !this.run) return
-      duel.screen.refresh({
-        hp: { player: state.player.hp, enemy: state.enemy.hp },
-        active: null,
-      })
-      if (state.winner !== null) {
-        this.finishDuel()
-        return
-      }
-      advanceDiceRound(state)
-      duel.locked = false
-      duel.screen.clearSelection()
-      duel.screen.setBusy(false)
-      this.persistDuel(duel)
-    }
-
-    const next = (): void => {
-      if (this.duel !== duel || !this.run) return
-      const event = events[cursor]
-      if (!event) {
-        finishRound()
-        return
-      }
-      cursor += 1
-      this.applyDuelEvent(duel, event, shown, threshold)
-      if (cursor >= events.length) {
-        const delay = Math.max(200, Math.round(balance.dice.resultDelayMs / duel.speed))
-        this.scheduleDuel(duel, delay, finishRound)
-      } else {
-        this.scheduleDuel(duel, stepDelay(), next)
-      }
-    }
-
-    next()
-  }
-
-  private applyDuelEvent(
-    duel: DuelView,
-    event: DiceEvent,
-    shown: Record<Side, number>,
-    threshold: number,
-  ): void {
-    const state = duel.prepared.dice
-    const refresh = (active: Side | null): void => {
-      duel.screen.refresh({ hp: { ...shown }, active })
-    }
-    const subtract = (side: Side, amount: number): void => {
-      shown[side] = Math.max(0, shown[side] - amount)
-    }
-
-    switch (event.type) {
-      case 'reveal':
-        audio.play('deploy')
-        duel.screen.spawnBanner(t('dice.banner.reveal'), L.color.gold)
-        refresh(state.initiative.first)
-        break
-      case 'counter':
-        audio.play('press')
-        if (event.blocked) {
-          duel.screen.spawnFloater(
-            event.side,
-            t('dice.float.block'),
-            L.color.success,
-          )
+    animateDiceRound({
+      state,
+      screen: duel.screen,
+      events,
+      before,
+      speed: () => duel.speed,
+      isAlive: () => this.duel === duel && this.run !== null,
+      schedule: (delay, fn) => this.scheduleDuel(duel, delay, fn),
+      onDone: () => {
+        duel.screen.refresh({
+          hp: { player: state.player.hp, enemy: state.enemy.hp },
+          active: null,
+        })
+        if (state.winner !== null) {
+          this.finishDuel()
+          return
         }
-        refresh(event.side)
-        break
-      case 'attack':
-        refresh(event.side)
-        break
-      case 'hit':
-      case 'riposte': {
-        subtract(event.dst, event.eff)
-        audio.play('hit')
-        const partial = event.type === 'hit' && event.partial === true
-        duel.screen.spawnFloater(
-          event.dst,
-          event.type === 'riposte'
-            ? t('dice.float.riposte', { amount: event.eff })
-            : partial
-              ? t('dice.float.partial', { amount: event.eff })
-              : t('dice.float.hit', { amount: event.eff }),
-          event.type === 'riposte'
-            ? L.color.gold
-            : partial
-              ? L.color.warning
-              : L.color.danger,
-        )
-        refresh(event.src)
-        break
-      }
-      case 'thorns':
-        subtract(event.dst, event.eff)
-        audio.play('hit')
-        duel.screen.spawnFloater(
-          event.dst,
-          t('dice.float.thorns', { amount: event.eff }),
-          L.color.warning,
-        )
-        refresh(event.src)
-        break
-      case 'recovery':
-        audio.play('deploy')
-        duel.screen.spawnFloater(
-          'player',
-          t('dice.float.recovery', { gain: event.gain }),
-          L.color.xp,
-        )
-        break
-      case 'ability':
-        if (event.active) {
-          audio.play('artifact')
-          duel.screen.spawnFloater(
-            'player',
-            t('dice.float.ability', {
-              name: traitName(TRAIT_TYPES[event.faction]),
-            }),
-            L.color.gold,
-          )
-        } else {
-          audio.play('press')
-          duel.screen.spawnFloater(
-            'player',
-            t('dice.float.abilityOff'),
-            L.color.mute,
-          )
-        }
-        break
-      case 'break':
-        audio.play('press')
-        duel.screen.spawnFloater(
-          'player',
-          t('dice.float.break', { value: event.value, max: threshold }),
-          L.color.gold,
-        )
-        break
-      case 'stun':
-        audio.play('crit')
-        duel.screen.spawnFloater(
-          'enemy',
-          t('dice.float.stun'),
-          L.color.warning,
-        )
-        duel.screen.spawnBanner(t('dice.float.stun'), L.color.warning)
-        refresh(event.side === 'enemy' ? 'enemy' : 'player')
-        break
-      case 'revive':
-        shown[event.side] = event.hp
-        audio.play('artifact')
-        duel.screen.spawnFloater(
-          event.side,
-          t('dice.float.revive', { hp: event.hp }),
-          L.color.success,
-        )
-        refresh(event.side)
-        break
-      case 'death':
-        audio.play('hit')
-        break
-      default:
-        break
-    }
+        advanceDiceRound(state)
+        duel.locked = false
+        duel.screen.clearSelection()
+        duel.screen.setBusy(false)
+        this.persistDuel(duel)
+      },
+    })
   }
 
   private finishDuel(): void {

@@ -1,9 +1,10 @@
 import { ARTIFACT_IDS, type ArtifactId } from './artifacts.ts'
 import { balance } from './balance.ts'
 import type { Side } from './combat.ts'
+import { DICE_ACTIONS, type DiceActionId, type DiceCombatState } from './diceCombat.ts'
 import type { DungeonState } from './dungeon.ts'
 import type { DungeonGraph, RunLedger } from './graphMeta.ts'
-import type { RunCard } from './runStats.ts'
+import type { RunCard, RunCardStats } from './runStats.ts'
 import { COMBAT_CLASSES, FACTIONS, type CombatClass, type Faction } from './types.ts'
 
 export const SAVE_KEY = 'underworld-card-save-v1'
@@ -48,6 +49,37 @@ export interface MetaTournamentRoundRecord {
 
 export type TournamentStopReason = 'loss' | 'not-enough-gold'
 
+/** Current duel snapshot of a dice relay; persisted mid-battle for resume. */
+export interface MetaTournamentDuelState {
+  playerEntryHp: number
+  enemyEntryHp: number
+  dice: DiceCombatState
+}
+
+export interface MetaTournamentRelayDuelRecord {
+  duel: number
+  playerCardId: string
+  enemyCardId: string
+  winner: Side
+  playerEntryHp: number
+  enemyEntryHp: number
+}
+
+/**
+ * Tournament relay state (CBT-05): active line indices, per-fighter carried
+ * stamina, accumulated card stats, completed duels and the live dice duel.
+ */
+export interface MetaTournamentRelayState {
+  playerIndex: number
+  enemyIndex: number
+  duel: number
+  playerStamina: Record<string, number>
+  stats: Record<string, RunCardStats>
+  duels: MetaTournamentRelayDuelRecord[]
+  current: MetaTournamentDuelState | null
+  winner: Side | null
+}
+
 /**
  * Tournament-only part of a run. The current rented player line is stored in
  * `MetaRun.dungeon.cards`, a roster-shaped snapshot, so both rented lines are
@@ -68,6 +100,8 @@ export interface MetaTournamentState {
   payout?: number
   /** Gold spent on swaps across the whole tournament, for the win refund. */
   swapSpent?: number
+  /** Live dice relay for the current round; absent before the first battle. */
+  relay?: MetaTournamentRelayState
 }
 
 /**
@@ -700,6 +734,273 @@ function validateTournamentRoundRecord(
   return null
 }
 
+const DICE_PHASES = ['planning', 'resolved', 'finished'] as const
+const RANGE_LENGTH = 1 + 1
+const SPLIT_WEIGHT_KEYS = ['attackOnly', 'attackTwo', 'defenseTwo', 'defenseOnly'] as const
+
+function isDiceAction(value: unknown): value is DiceActionId {
+  return typeof value === 'string' && (DICE_ACTIONS as readonly string[]).includes(value)
+}
+
+function validateDiceArray(value: unknown, path: string): string | null {
+  if (!Array.isArray(value) || value.length !== balance.dice.diceCount) {
+    return `${path} must be an array of ${balance.dice.diceCount} dice`
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isFiniteNumber(value[index])) return `${path}[${index}] must be a number`
+  }
+  return null
+}
+
+function validateDicePlacement(value: unknown, path: string): string | null {
+  if (!Array.isArray(value) || value.length !== balance.dice.diceCount) {
+    return `${path} must be an array of ${balance.dice.diceCount} placements`
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index]
+    if (entry !== null && !isDiceAction(entry)) {
+      return `${path}[${index}] must be null or a dice action`
+    }
+  }
+  return null
+}
+
+function validateNumberRange(value: unknown, path: string): string | null {
+  if (value === null || value === undefined) return null
+  if (!Array.isArray(value) || value.length !== RANGE_LENGTH) {
+    return `${path} must be null or a two-number range`
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isNonNegativeNumber(value[index])) return `${path}[${index}] must be non-negative`
+  }
+  return null
+}
+
+function validateDiceIntent(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (value.attack !== null && value.attack !== 'fast' && value.attack !== 'power') {
+    return `${path}.attack is not a known attack`
+  }
+  if (value.defense !== null && value.defense !== 'parry' && value.defense !== 'dodge') {
+    return `${path}.defense is not a known defense`
+  }
+  for (const key of ['attackRange', 'defenseRange'] as const) {
+    const range = validateNumberRange(value[key], `${path}.${key}`)
+    if (range) return range
+  }
+  for (const key of ['attackSum', 'defenseSum'] as const) {
+    if (!isNonNegativeNumber(value[key])) return `${path}.${key} must be non-negative`
+  }
+  if (!isBoolean(value.stunned)) return `${path}.stunned must be a boolean`
+  return null
+}
+
+function validateDiceCombatState(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isFiniteNumber(value.seed)) return `${path}.seed must be a finite number`
+  if (!isFiniteNumber(value.rngSeed)) return `${path}.rngSeed must be a finite number`
+  if (!isNonNegativeInteger(value.round)) return `${path}.round must be a non-negative integer`
+  if (
+    typeof value.phase !== 'string' ||
+    !(DICE_PHASES as readonly string[]).includes(value.phase)
+  ) {
+    return `${path}.phase is not a known dice phase`
+  }
+
+  const player = validateCombatant(value.player, `${path}.player`)
+  if (player) return player
+  const enemy = validateCombatant(value.enemy, `${path}.enemy`)
+  if (enemy) return enemy
+
+  if (!isRecord(value.traits)) return `${path}.traits must be an object`
+  const playerTraits = validateFactionArray(value.traits.player, `${path}.traits.player`)
+  if (playerTraits) return playerTraits
+  const enemyTraits = validateFactionArray(value.traits.enemy, `${path}.traits.enemy`)
+  if (enemyTraits) return enemyTraits
+
+  if (!isRecord(value.artifacts)) return `${path}.artifacts must be an object`
+  const playerArtifacts = validateArtifactArray(
+    value.artifacts.player,
+    `${path}.artifacts.player`,
+  )
+  if (playerArtifacts) return playerArtifacts
+  const enemyArtifacts = validateArtifactArray(
+    value.artifacts.enemy,
+    `${path}.artifacts.enemy`,
+  )
+  if (enemyArtifacts) return enemyArtifacts
+
+  if (!isRecord(value.enemySplitWeights)) {
+    return `${path}.enemySplitWeights must be an object`
+  }
+  for (const key of SPLIT_WEIGHT_KEYS) {
+    if (!isNonNegativeNumber(value.enemySplitWeights[key])) {
+      return `${path}.enemySplitWeights.${key} must be non-negative`
+    }
+  }
+  if (value.traitsDisabled !== undefined && !isBoolean(value.traitsDisabled)) {
+    return `${path}.traitsDisabled must be a boolean`
+  }
+
+  if (!isRecord(value.revived)) return `${path}.revived must be an object`
+  if (!isBoolean(value.revived.player)) return `${path}.revived.player must be a boolean`
+  if (!isBoolean(value.revived.enemy)) return `${path}.revived.enemy must be a boolean`
+  if (!isRecord(value.dead)) return `${path}.dead must be an object`
+  if (!isBoolean(value.dead.player)) return `${path}.dead.player must be a boolean`
+  if (!isBoolean(value.dead.enemy)) return `${path}.dead.enemy must be a boolean`
+
+  if (!isRecord(value.stats)) return `${path}.stats must be an object`
+  const playerStats = validateCombatStats(value.stats.player, `${path}.stats.player`)
+  if (playerStats) return playerStats
+  const enemyStats = validateCombatStats(value.stats.enemy, `${path}.stats.enemy`)
+  if (enemyStats) return enemyStats
+
+  if (!isRecord(value.initiative)) return `${path}.initiative must be an object`
+  if (!isSide(value.initiative.first)) return `${path}.initiative.first must be a side`
+  if (!isNonNegativeNumber(value.initiative.playerSpeed)) {
+    return `${path}.initiative.playerSpeed must be non-negative`
+  }
+  if (!isNonNegativeNumber(value.initiative.enemySpeed)) {
+    return `${path}.initiative.enemySpeed must be non-negative`
+  }
+  if (
+    value.initiative.tieBreak !== undefined &&
+    value.initiative.tieBreak !== 'coinFlip'
+  ) {
+    return `${path}.initiative.tieBreak must be coinFlip`
+  }
+  if (value.initiative.roll !== undefined && !isFiniteNumber(value.initiative.roll)) {
+    return `${path}.initiative.roll must be a finite number`
+  }
+
+  for (const key of ['playerDice', 'enemyDice'] as const) {
+    const dice = validateDiceArray(value[key], `${path}.${key}`)
+    if (dice) return dice
+  }
+  for (const key of ['playerPlacement', 'enemyPlacement'] as const) {
+    const placement = validateDicePlacement(value[key], `${path}.${key}`)
+    if (placement) return placement
+  }
+
+  const intent = validateDiceIntent(value.intent, `${path}.intent`)
+  if (intent) return intent
+
+  for (const key of ['revealed', 'peeked'] as const) {
+    if (!isBoolean(value[key])) return `${path}.${key} must be a boolean`
+  }
+  if (
+    value.focusUsed !== null &&
+    value.focusUsed !== undefined &&
+    !isDiceAction(value.focusUsed)
+  ) {
+    return `${path}.focusUsed must be null or a dice action`
+  }
+  if (!isNonNegativeNumber(value.stamina)) return `${path}.stamina must be non-negative`
+  if (!isPositiveNumber(value.maxStamina)) {
+    return `${path}.maxStamina must be a positive number`
+  }
+  if (!isNonNegativeNumber(value.breakMeter)) {
+    return `${path}.breakMeter must be non-negative`
+  }
+  for (const key of [
+    'enemyStunned',
+    'stunPending',
+    'doubleNextHit',
+    'demonStolen',
+  ] as const) {
+    if (!isBoolean(value[key])) return `${path}.${key} must be a boolean`
+  }
+  if (value.winner !== null && !isSide(value.winner)) {
+    return `${path}.winner must be null or a side`
+  }
+  if (!Array.isArray(value.events)) return `${path}.events must be an array`
+  for (let index = 0; index < value.events.length; index += 1) {
+    const event = value.events[index]
+    if (!isRecord(event) || !isNonEmptyString(event.type)) {
+      return `${path}.events[${index}] must have a type`
+    }
+  }
+  if (!isNonNegativeInteger(value.resolveStart)) {
+    return `${path}.resolveStart must be a non-negative integer`
+  }
+  return null
+}
+
+function validateRelayDuelRecord(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isPositiveInteger(value.duel)) return `${path}.duel must be a positive integer`
+  if (!isNonEmptyString(value.playerCardId)) {
+    return `${path}.playerCardId must be a non-empty string`
+  }
+  if (!isNonEmptyString(value.enemyCardId)) {
+    return `${path}.enemyCardId must be a non-empty string`
+  }
+  if (!isSide(value.winner)) return `${path}.winner must be a side`
+  if (!isNonNegativeNumber(value.playerEntryHp)) {
+    return `${path}.playerEntryHp must be non-negative`
+  }
+  if (!isNonNegativeNumber(value.enemyEntryHp)) {
+    return `${path}.enemyEntryHp must be non-negative`
+  }
+  return null
+}
+
+function validateTournamentRelay(value: unknown, path: string): string | null {
+  if (!isRecord(value)) return `${path} must be an object`
+  if (!isNonNegativeInteger(value.playerIndex)) {
+    return `${path}.playerIndex must be a non-negative integer`
+  }
+  if (!isNonNegativeInteger(value.enemyIndex)) {
+    return `${path}.enemyIndex must be a non-negative integer`
+  }
+  if (!isPositiveInteger(value.duel)) return `${path}.duel must be a positive integer`
+
+  if (!isRecord(value.playerStamina)) return `${path}.playerStamina must be an object`
+  for (const [cardId, stamina] of Object.entries(value.playerStamina)) {
+    if (!isNonEmptyString(cardId)) {
+      return `${path}.playerStamina keys must be non-empty strings`
+    }
+    if (!isNonNegativeNumber(stamina)) {
+      return `${path}.playerStamina.${cardId} must be non-negative`
+    }
+  }
+
+  if (!isRecord(value.stats)) return `${path}.stats must be an object`
+  for (const [cardId, stats] of Object.entries(value.stats)) {
+    const error = validateRunCardStats(stats, `${path}.stats.${cardId}`)
+    if (error) return error
+  }
+
+  if (!Array.isArray(value.duels)) return `${path}.duels must be an array`
+  for (let index = 0; index < value.duels.length; index += 1) {
+    const error = validateRelayDuelRecord(
+      value.duels[index],
+      `${path}.duels[${index}]`,
+    )
+    if (error) return error
+  }
+
+  if (value.current !== undefined && value.current !== null) {
+    if (!isRecord(value.current)) return `${path}.current must be an object or null`
+    if (!isNonNegativeNumber(value.current.playerEntryHp)) {
+      return `${path}.current.playerEntryHp must be non-negative`
+    }
+    if (!isNonNegativeNumber(value.current.enemyEntryHp)) {
+      return `${path}.current.enemyEntryHp must be non-negative`
+    }
+    const dice = validateDiceCombatState(
+      value.current.dice,
+      `${path}.current.dice`,
+    )
+    if (dice) return dice
+  }
+
+  if (value.winner !== null && !isSide(value.winner)) {
+    return `${path}.winner must be null or a side`
+  }
+  return null
+}
+
 function validateTournamentState(value: unknown, path: string): string | null {
   if (!isRecord(value)) return `${path} must be an object`
   if (!isNonNegativeInteger(value.pot)) return `${path}.pot must be a non-negative integer`
@@ -745,6 +1046,10 @@ function validateTournamentState(value: unknown, path: string): string | null {
   }
   if (value.swapSpent !== undefined && !isNonNegativeInteger(value.swapSpent)) {
     return `${path}.swapSpent must be a non-negative integer`
+  }
+  if (value.relay !== undefined) {
+    const relay = validateTournamentRelay(value.relay, `${path}.relay`)
+    if (relay) return relay
   }
 
   return null
