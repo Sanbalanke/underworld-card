@@ -1,7 +1,7 @@
 import { balance } from './balance.ts'
 import { loadCards } from './cards.ts'
 import type { Side } from './combat.ts'
-import { advanceDiceRound, replacePlayerCombatant } from './diceCombat.ts'
+import { advanceDiceRound } from './diceCombat.ts'
 import type { DungeonState } from './dungeon.ts'
 import { percentOf } from './percent.ts'
 import {
@@ -28,6 +28,7 @@ export type TournamentBlockReason =
   | 'not-enough-gold'
   | 'limit'
   | 'finished'
+  | 'battle-started'
   | 'no-active-run'
   | 'no-candidate'
 
@@ -379,7 +380,7 @@ export function commitTournamentRound(
   }
 }
 
-/** Random reroll of a random player slot, or a reroll to the chosen faction. */
+/** Random reroll of the first player slot before the round's battle starts. */
 export function swapTournamentCard(
   store: MetaStore,
   run: MetaRun,
@@ -397,6 +398,12 @@ export function swapTournamentCard(
     return { ok: false, reason: 'finished', cost, gold }
   }
 
+  // Swaps are a pre-battle decision: once the relay exists the round's duel
+  // has started, so the lineup is locked until the round resolves.
+  if (tournament.relay !== undefined) {
+    return { ok: false, reason: 'battle-started', cost, gold }
+  }
+
   const limit = balance.tournament.swapsPerRound[kind]
   if (tournament.swaps[kind] >= limit) {
     return { ok: false, reason: 'limit', cost, gold }
@@ -411,22 +418,7 @@ export function swapTournamentCard(
     return { ok: false, reason: 'no-active-run', cost, gold }
   }
 
-  const relay = tournament.relay
-  if (
-    relay &&
-    (relay.winner !== null ||
-      (relay.current !== null &&
-        (relay.current.dice.winner !== null ||
-          relay.current.dice.phase !== 'planning')))
-  ) {
-    return { ok: false, reason: 'finished', cost, gold }
-  }
-
   const rng = mulberry32(run.seed + run.round + tournament.roll)
-  // CBT-05: swaps replace the active fighter of the relay (the first fighter
-  // before the battle starts, the one currently fighting mid-relay).
-  const slot = relay ? Math.min(relay.playerIndex, line.length - 1) : 0
-  const previous = line[slot]
   const pool = regularPool()
   const candidates =
     kind === 'faction' && faction
@@ -441,32 +433,10 @@ export function swapTournamentCard(
   const replacement = rented(
     card,
     borrowedLevel(run.round),
-    slot,
+    0,
     `t${run.round}s${tournament.roll}`,
   )
-  line[slot] = replacement
-
-  if (relay?.current && previous) {
-    const dice = relay.current.dice
-    delete relay.playerStamina[previous.cardId]
-    relay.playerStamina[replacement.cardId] = balance.dice.maxStamina
-    replacePlayerCombatant(
-      dice,
-      {
-        cardId: replacement.cardId,
-        faction: replacement.faction,
-        cls: replacement.cls,
-        atk: replacement.atk,
-        maxHp: replacement.maxHp,
-        hp: replacement.maxHp,
-        dmg: replacement.dmg,
-        speed: replacement.speed,
-        level: replacement.level,
-      },
-      balance.dice.maxStamina,
-    )
-    relay.current.playerEntryHp = replacement.hp
-  }
+  line[0] = replacement
 
   tournament.roll += 1
   tournament.swaps[kind] += 1

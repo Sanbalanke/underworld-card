@@ -79,12 +79,6 @@ const CONTENT_WIDTH = PANEL_W - L.panelPad * 2
 const LEFT_HALF_CENTER = (PANEL_LEFT + PANEL_CENTER_X) / 2
 const RIGHT_HALF_CENTER = (PANEL_CENTER_X + PANEL_RIGHT) / 2
 
-/** Swap control sits to the left of the help/speed buttons in the duel header. */
-const SWAP_BUTTON_X = 1340
-const SWAP_BUTTON_Y = L.headerCenterY
-const SWAP_BUTTON_W = 150
-const SWAP_BUTTON_H = L.headerBtnH
-
 const FACTIONS: readonly Faction[] = ['light', 'darkness', 'horde', 'demon']
 
 interface BattleView {
@@ -97,9 +91,6 @@ interface BattleView {
   speed: number
   locked: boolean
   timers: Phaser.Time.TimerEvent[]
-  swapButton: ReturnType<typeof addOutlineButton>
-  swapModal: Phaser.GameObjects.Container | null
-  swapModalCleanup: (() => void) | null
 }
 
 /**
@@ -614,12 +605,8 @@ export class TournamentScene extends Phaser.Scene {
       speed: this.speed,
       locked: false,
       timers: [],
-      swapButton: null as unknown as ReturnType<typeof addOutlineButton>,
-      swapModal: null,
-      swapModalCleanup: null,
     }
 
-    const left = this.swapsLeft(run)
     const screen = new DiceDuelView(this, {
       layer,
       state,
@@ -643,22 +630,12 @@ export class TournamentScene extends Phaser.Scene {
         index: relay.duel,
         total: this.duelCount(run),
       }),
-      subtitle: this.headerLine(run),
+      subtitle: t('tournament.bankLine', {
+        pot: run.tournament.pot,
+        bet: tournamentBet(),
+      }),
     })
     battle.screen = screen
-
-    battle.swapButton = addOutlineButton(this, {
-      x: SWAP_BUTTON_X,
-      y: SWAP_BUTTON_Y,
-      width: SWAP_BUTTON_W,
-      height: SWAP_BUTTON_H,
-      label: t('tournament.swapsButton', { left: left.random + left.faction }),
-      parent: layer,
-      pressSound: false,
-      enabled: this.canSwapAny(run, battle),
-      onClick: () => this.openSwapModal(battle),
-    })
-
     this.battle = battle
     this.busy = false
     revealLayer(this, layer)
@@ -680,16 +657,6 @@ export class TournamentScene extends Phaser.Scene {
       screen.setBusy(false)
       this.persistBattle(battle)
     }
-  }
-
-  private canSwapAny(run: ActiveTournamentRun, battle: BattleView): boolean {
-    if (battle.locked) return false
-    const left = this.swapsLeft(run)
-    const gold = this.store.state.gold
-    return (
-      (left.random > 0 && gold >= balance.economy.swapRandomCost) ||
-      (left.faction > 0 && gold >= balance.economy.swapFactionCost)
-    )
   }
 
   private persistBattle(battle: BattleView): void {
@@ -717,7 +684,6 @@ export class TournamentScene extends Phaser.Scene {
     battle.locked = true
     battle.screen.setBusy(true)
     battle.screen.refresh({ hp: before, active: state.initiative.first })
-    this.updateBattleChrome(battle)
     const events = state.events.slice(state.resolveStart)
     animateDiceRound({
       state,
@@ -741,21 +707,9 @@ export class TournamentScene extends Phaser.Scene {
         battle.locked = false
         battle.screen.clearSelection()
         battle.screen.setBusy(false)
-        this.updateBattleChrome(battle)
         this.persistBattle(battle)
       },
     })
-  }
-
-  private updateBattleChrome(battle: BattleView): void {
-    const run = this.run
-    if (!run || !isTournamentRun(run)) return
-    const left = this.swapsLeft(run)
-    battle.screen.setSubtitle(this.headerLine(run))
-    battle.swapButton.setLabel(
-      t('tournament.swapsButton', { left: left.random + left.faction }),
-    )
-    battle.swapButton.setEnabled(this.canSwapAny(run, battle))
   }
 
   private finishBattleDuel(battle: BattleView): void {
@@ -792,284 +746,11 @@ export class TournamentScene extends Phaser.Scene {
     this.showRoundResult(resolution)
   }
 
-  private openSwapModal(battle: BattleView): void {
-    if (this.battle !== battle || battle.locked) return
-    if (battle.swapModal) {
-      this.closeSwapModal(battle)
-      return
-    }
-    const run = this.run
-    if (!run || !isTournamentRun(run)) return
-
-    const modal = this.add.container(0, 0)
-    modal.setDepth(1000)
-    battle.layer.add(modal)
-    battle.layer.bringToTop(modal)
-    battle.swapModal = modal
-
-    const panelW = 820
-    const panelH = 560
-    const panelX = VIEW.W / 2
-    const panelY = VIEW.H / 2
-    const panelLeft = panelX - panelW / 2
-    const panelTop = panelY - panelH / 2
-
-    const scrim = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x05030a, 0.78)
-      .setInteractive()
-    scrim.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      const inside =
-        pointer.x >= panelLeft &&
-        pointer.x <= panelLeft + panelW &&
-        pointer.y >= panelTop &&
-        pointer.y <= panelTop + panelH
-      if (!inside) this.closeSwapModal(battle)
-    })
-    modal.add(scrim)
-
-    const g = this.add.graphics()
-    g.fillStyle(L.color.surface, 0.98)
-    g.fillRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
-    g.lineStyle(L.panel.strongStrokeWidth, L.color.gold, 1)
-    g.strokeRoundedRect(panelLeft, panelTop, panelW, panelH, L.panel.radius + 4)
-    g.lineStyle(1, L.color.line, 1)
-    g.lineBetween(panelLeft + 32, panelTop + 84, panelLeft + panelW - 32, panelTop + 84)
-    modal.add(g)
-
-    const blocker = this.add
-      .rectangle(panelX, panelY, panelW, panelH, 0xffffff, 0.001)
-      .setInteractive()
-    blocker.on('pointerdown', () => {
-      // Keep clicks inside the modal from bubbling to the scrim.
-    })
-    modal.add(blocker)
-
-    modal.add(
-      this.add
-        .text(panelLeft + 36, panelTop + 44, t('tournament.swaps'), {
-          fontFamily: L.family.serif,
-          fontSize: L.font.h2,
-          color: colorToCss(L.color.gold),
-        })
-        .setOrigin(0, 0.5),
-    )
-
-    addOutlineButton(this, {
-      x: panelLeft + panelW - 56,
-      y: panelTop + 44,
-      width: 48,
-      height: 42,
-      label: '✕',
-      fontSize: '22px',
-      pressSound: false,
-      parent: modal,
-      onClick: () => this.closeSwapModal(battle),
-    })
-
-    modal.add(
-      this.add
-        .text(
-          panelLeft + 36,
-          panelTop + 108,
-          t('tournament.swapActive', {
-            name: this.cardName(battle.state.player.cardId),
-          }),
-          {
-            fontFamily: L.family.serif,
-            fontSize: L.font.body,
-            color: colorToCss(L.color.ink),
-          },
-        )
-        .setOrigin(0, 0.5),
-    )
-
-    modal.add(
-      this.add
-        .text(
-          panelX,
-          panelTop + 146,
-          t('tournament.swapsHint', {
-            random: balance.economy.swapRandomCost,
-            faction: balance.economy.swapFactionCost,
-          }),
-          {
-            fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
-            align: 'center',
-            wordWrap: { width: panelW - 72, useAdvancedWrap: true },
-          },
-        )
-        .setOrigin(0.5, 0),
-    )
-
-    const left = this.swapsLeft(run)
-    const gold = this.store.state.gold
-    const randomAvailable =
-      left.random > 0 && gold >= balance.economy.swapRandomCost && !battle.locked
-    const factionAvailable =
-      left.faction > 0 && gold >= balance.economy.swapFactionCost && !battle.locked
-
-    const randomNote =
-      left.random <= 0
-        ? t('tournament.limitReached')
-        : gold < balance.economy.swapRandomCost
-          ? t('tournament.notEnoughGold', { cost: balance.economy.swapRandomCost })
-          : t('tournament.left', { left: left.random })
-    const factionNote =
-      left.faction <= 0
-        ? t('tournament.limitReached')
-        : gold < balance.economy.swapFactionCost
-          ? t('tournament.notEnoughGold', { cost: balance.economy.swapFactionCost })
-          : t('tournament.left', { left: left.faction })
-
-    addOutlineButton(this, {
-      x: panelX - 200,
-      y: panelTop + 276,
-      width: 320,
-      height: 60,
-      label: t('tournament.swapRandom', { cost: balance.economy.swapRandomCost }),
-      parent: modal,
-      enabled: randomAvailable,
-      fontSize: L.font.body,
-      onClick: () => this.tryBattleSwap(battle, 'random'),
-    })
-    modal.add(
-      this.add
-        .text(panelX - 200, panelTop + 318, randomNote, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(randomAvailable ? L.color.success : L.color.mute),
-        })
-        .setOrigin(0.5),
-    )
-
-    addOutlineButton(this, {
-      x: panelX + 200,
-      y: panelTop + 276,
-      width: 320,
-      height: 60,
-      label: t('tournament.swapFaction', { cost: balance.economy.swapFactionCost }),
-      parent: modal,
-      enabled: factionAvailable,
-      fontSize: L.font.body,
-      onClick: () => this.tryBattleSwap(battle, 'faction'),
-    })
-    modal.add(
-      this.add
-        .text(panelX + 200, panelTop + 318, factionNote, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.tiny,
-          color: colorToCss(factionAvailable ? L.color.success : L.color.mute),
-        })
-        .setOrigin(0.5),
-    )
-
-    const footer = this.add
-      .text(panelX, panelTop + 390, '', {
-        fontFamily: L.family.sans,
-        fontSize: L.font.small,
-        color: colorToCss(FACTION_COLORS[this.factionChoice]),
-      })
-      .setOrigin(0.5)
-    modal.add(footer)
-
-    const chips: Array<{
-      faction: Faction
-      rect: Phaser.GameObjects.Rectangle
-      label: Phaser.GameObjects.Text
-    }> = []
-
-    const paint = (): void => {
-      for (const chip of chips) {
-        const selected = chip.faction === this.factionChoice
-        chip.rect.setFillStyle(selected ? L.color.overlay : L.color.surface2)
-        chip.rect.setStrokeStyle(
-          2,
-          selected ? FACTION_COLORS[chip.faction] : L.color.line,
-        )
-        chip.label.setColor(colorToCss(selected ? L.color.ink : L.color.dim))
-      }
-      footer
-        .setText(t('tournament.factionChoice', { faction: factionName(this.factionChoice) }))
-        .setColor(colorToCss(FACTION_COLORS[this.factionChoice]))
-    }
-
-    FACTIONS.forEach((faction, index) => {
-      const x = panelX - 270 + index * 180
-      const rect = this.add
-        .rectangle(
-          x,
-          panelTop + 448,
-          160,
-          44,
-          faction === this.factionChoice ? L.color.overlay : L.color.surface2,
-        )
-        .setStrokeStyle(2, L.color.line)
-        .setInteractive({ useHandCursor: true })
-      rect.on('pointerdown', () => {
-        this.factionChoice = faction
-        paint()
-      })
-      modal.add(rect)
-
-      const label = this.add
-        .text(x, panelTop + 448, factionName(faction), {
-          fontFamily: L.family.sans,
-          fontSize: L.font.small,
-          color: colorToCss(L.color.dim),
-        })
-        .setOrigin(0.5)
-      modal.add(label)
-      chips.push({ faction, rect, label })
-    })
-    paint()
-
-    const keyboard = this.input.keyboard
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      this.closeSwapModal(battle)
-    }
-    keyboard?.on('keydown', onKeyDown)
-    battle.swapModalCleanup = () => {
-      keyboard?.off('keydown', onKeyDown)
-      battle.swapModal = null
-      if (modal.active) modal.destroy(true)
-    }
-  }
-
-  private closeSwapModal(battle: BattleView): void {
-    const cleanup = battle.swapModalCleanup
-    battle.swapModalCleanup = null
-    battle.swapModal = null
-    cleanup?.()
-  }
-
-  private tryBattleSwap(battle: BattleView, kind: TournamentSwapKind): void {
-    const run = this.run
-    if (this.battle !== battle || battle.locked || !run || !isTournamentRun(run)) return
-
-    const result = swapTournamentCard(this.store, run, kind, this.factionChoice)
-    if (!result.ok) return
-    audio.play('press')
-    this.closeSwapModal(battle)
-    battle.names.player = this.cardName(battle.state.player.cardId)
-    battle.screen.refresh()
-    this.updateBattleChrome(battle)
-    this.persistBattle(battle)
-  }
-
   private destroyBattle(): void {
     const battle = this.battle
     if (!battle) return
     for (const timer of battle.timers) timer.remove(false)
     battle.timers.length = 0
-    const cleanup = battle.swapModalCleanup
-    battle.swapModalCleanup = null
-    battle.swapModal = null
-    cleanup?.()
     battle.screen.destroy()
     this.tweens.killTweensOf(battle.layer)
     battle.layer.destroy(true)
