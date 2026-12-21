@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { assetUrl } from '../assetUrl.ts'
 
 export type SceneBackgroundName =
   | 'menu'
@@ -18,7 +19,7 @@ export type EventBackgroundName = 'event-chest' | 'event-trap'
 const keyFor = (name: SceneBackgroundName): string => `scene-bg-${name}`
 
 const urlFor = (name: SceneBackgroundName): string =>
-  `${import.meta.env.BASE_URL}bg/${name}.png`
+  assetUrl(`bg/${name}.png`)
 
 const BACKGROUND_KEY_PREFIX = 'scene-bg-'
 

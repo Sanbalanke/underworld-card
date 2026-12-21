@@ -2701,3 +2701,45 @@ all-in восстановление»; тикет требовал «восст�
 заблокирован. Если нужны замены только между дуэлями эстафеты (но не во время самой
 дуэли), это отдельное расширение поверх текущего запрета.
 
+---
+
+## WEB-02 — Относительные runtime-пути и сборка для itch.io
+
+**Дата/коммит.** 21.12.2026. Коммит `[WEB-02]`.
+
+**Что сделано.**
+- `src/assetUrl.ts`: добавлен `assetUrl(p)` — `new URL(p.replace(/^\/+/, ''), document.baseURI).href`,
+  чтобы один и тот же `dist` работал из корня и из подпапки хостинга.
+- `src/view/sceneBackground.ts`: `urlFor(name)` строит `bg/<name>.png` через `assetUrl`;
+  Phaser `load.image` и DOM `#bg-backdrop` (`url("..."), fallback`) получают один и тот же
+  относительный URL. Это покрывает `menu`, `shop`, `collection`, `squad`, `dungeon1|2|3`,
+  `tournament`, `event-chest`, `event-trap`.
+- `src/view/cardArt.ts`: `cardArtUrl` оборачивает `cardArtPath` (`art/<id>-<lvl>.png`)
+  через `assetUrl`; предзагрузка и фиксированный кроп используют построенный URL.
+- Данные: `src/engine/cards.ts` и `src/engine/balance.ts` уже импортируют `cards.json`,
+  `balance.json` и `src/data/factionBalance.json` как модули. Для наличия файлов в `dist`
+  добавлены копии в `public/` (`cards.json`, `balance.json`, `factionBalance.json`);
+  `package-itch.mjs` синхронизирует их с исходниками перед каждой сборкой.
+- `package-itch.mjs`: проверяет `base: './'` в `vite.config.ts`; копирует данные в
+  `public/` при отсутствии/расхождении; запускает `npm run build`; проверяет
+  `dist/index.html` на абсолютные `src`/`href`, наличие `dist/assets`, `dist/bg`,
+  `dist/art`, `cards.json`, `balance.json`, `factionBalance.json`; сканирует
+  `dist/assets/*.js` на абсолютные runtime-пути `"/bg/…"`, `"/art/…"`,
+  `"/cards.json"`, `"/balance.json"`, `"/factionBalance.json"`; пакует `dist\*` в
+  `underworld-card-itch.zip` с `index.html` в корне (Windows `Compress-Archive`,
+  иначе `zip -r`) и проверяет запись `index.html`.
+- `.gitignore`: архив `underworld-card-itch.zip` исключён из репозитория; `vite.config.ts`
+  сохраняет `base: "./"` (рабочая копия с этим значением уже была до тикета).
+- `docs/tickets.md`: добавлен WEB-02 в очередь и отмечен ✅ DONE. Механика, сейв,
+  i18n и баланс не менялись.
+
+**Проверка.** `node package-itch.mjs` — зелёный (`✓ dist корректен`, `✓ zip готов`);
+`npm test` — 28 файлов / 339 тестов проходят; `tsc` в составе build — чисто.
+Локальный preview и загрузка архива на itch.io — за пользователем.
+
+**Что осталось неоднозначным.** Имя архива `underworld-card-itch.zip` выбрано по
+умолчанию (тикет не задавал имя файла); при необходимости его можно переименовать
+одной константой `zipName` в `package-itch.mjs`. Копии JSON в `public/` дублируют
+корневые файлы и обновляются скриптом сборки; если они не нужны в git, их можно
+добавить в `.gitignore` без изменения runtime (данные уже в бандле).
+

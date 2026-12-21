@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { assetUrl } from '../assetUrl.ts'
 import { loadCards } from '../engine/cards.ts'
 import { baseCardId } from '../engine/squad.ts'
 
@@ -27,7 +28,7 @@ export function cardArtPath(id: string, level: number): string {
 }
 
 function cardArtUrl(id: string, level: number): string {
-  return `${import.meta.env.BASE_URL}${cardArtPath(id, level)}`
+  return assetUrl(cardArtPath(id, level))
 }
 
 /**
