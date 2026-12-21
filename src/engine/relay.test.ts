@@ -283,10 +283,13 @@ describe('relay artifacts', () => {
     dice.intent = {
       attack: 'fast',
       defense: null,
+      recovery: false,
       attackRange: [7, 7],
       defenseRange: null,
+      recoveryRange: null,
       attackSum: 7,
       defenseSum: 0,
+      recoverySum: 0,
       stunned: false,
     }
     expect(resolveRound(dice)).toBe(true)

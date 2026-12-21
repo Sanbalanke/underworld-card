@@ -35,10 +35,13 @@ function manual(state: DiceCombatState): void {
   state.intent = {
     attack: 'fast',
     defense: null,
+    recovery: false,
     attackRange: [2, 6],
     defenseRange: null,
+    recoveryRange: null,
     attackSum: 6,
     defenseSum: 0,
+    recoverySum: 0,
     stunned: false,
   }
 }
@@ -147,23 +150,34 @@ describe('dice combat (CBT-01)', () => {
     state.intent.attackRange = null
     state.intent.attackSum = 0
     state.stamina = 5
-    // 2 dice recovery (+3) + 1 die fast (cost 3): 5+3 caps at 6, then pays 3 = 3
+    // CBT-06: max stamina is 10, fast costs 4. 2 dice recovery (+3) + 1 die
+    // fast: 5+3 caps at 10 (here 8), then pays 4 = 4.
+    expect(state.maxStamina).toBe(10)
     setDie(state, 0, 'recovery')
     setDie(state, 1, 'recovery')
     setDie(state, 2, 'fast')
     resolveRound(state)
-    expect(state.stamina).toBe(3)
+    expect(state.stamina).toBe(4)
 
-    // advance to next round for the hard stamina gate check
+    // The hard gate uses the new fast cost: at 3 stamina fast is rejected,
+    // at 4 it is accepted; power (4) is rejected at 0.
     state.phase = 'planning'
     state.playerPlacement = [null, null, null]
     state.focusUsed = null
-    state.stamina = 0
+    state.stamina = 3
     state.playerDice = [4, 4, 4]
     state.enemyPlacement = [null, null, null]
     state.intent.attack = null
     state.intent.attackRange = null
     state.intent.attackSum = 0
+    expect(setDie(state, 0, 'fast')).toBe(false)
+    state.stamina = 4
+    expect(setDie(state, 0, 'fast')).toBe(true)
+    expect(setDie(state, 1, 'recovery')).toBe(true)
+    state.phase = 'planning'
+    state.playerPlacement = [null, null, null]
+    state.stamina = 0
+    state.playerDice = [4, 4, 4]
     // Power (cost 4) is rejected at 0 stamina; zero-cost recovery still works.
     expect(setDie(state, 0, 'power')).toBe(false)
     expect(setDie(state, 0, 'recovery')).toBe(true)
@@ -171,6 +185,29 @@ describe('dice combat (CBT-01)', () => {
     expect(setDie(state, 2, 'recovery')).toBe(true)
     resolveRound(state)
     expect(state.stamina).toBe(5)
+
+    // Enemy stamina starts at 10, is spent on its cards and can block a stale
+    // unaffordable plan ("enemy cannot use X") instead of acting for free.
+    expect(state.enemyMaxStamina).toBe(10)
+    expect(state.enemyStamina).toBe(10)
+    state.enemyStamina = 1
+    state.enemyPlacement = ['fast', 'fast', 'fast']
+    state.enemyStunned = false
+    state.intent.attack = 'fast'
+    state.intent.attackRange = [0, 0]
+    state.intent.attackSum = 0
+    state.phase = 'planning'
+    state.playerPlacement = ['recovery', 'recovery', 'recovery']
+    state.focusUsed = null
+    state.stamina = 10
+    state.playerDice = [1, 1, 1]
+    state.enemy.dmg = [0, 0]
+    resolveRound(state)
+    const blocked = state.events.find(
+      (event) => event.type === 'enemyBlocked' && event.action === 'fast',
+    )
+    expect(blocked).toBeDefined()
+    expect(state.enemyStamina).toBe(1)
 
     // With enough stamina, attacks deal full damage (no ×½ penalty).
     state.phase = 'planning'

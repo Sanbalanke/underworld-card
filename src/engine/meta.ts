@@ -259,6 +259,29 @@ export function loadGame(storage: StorageLike = defaultStorage()): LoadResult {
 }
 
 /**
+ * Clamps persisted dice stamina to the current config (CBT-06 raised the cap
+ * from 6 to 10) and fills the enemy stamina / recovery fields missing from
+ * older v5 saves. Old saves stay loadable without a schema bump.
+ */
+function normalizeDiceCombatState(dice: DiceCombatState): void {
+  const max = balance.dice.maxStamina
+  dice.maxStamina = max
+  dice.stamina = Math.min(max, Math.max(0, dice.stamina))
+  const enemyStamina =
+    typeof dice.enemyStamina === 'number' ? dice.enemyStamina : max
+  dice.enemyMaxStamina = max
+  dice.enemyStamina = Math.min(max, Math.max(0, enemyStamina))
+  const intent = dice.intent as DiceCombatState['intent'] & {
+    recovery?: boolean
+    recoveryRange?: [number, number] | null
+    recoverySum?: number
+  }
+  if (intent.recovery === undefined) intent.recovery = false
+  if (intent.recoveryRange === undefined) intent.recoveryRange = null
+  if (intent.recoverySum === undefined) intent.recoverySum = 0
+}
+
+/**
  * Fills campaign fields missing from older saves. A missing trophy list is
  * an empty list and a missing victory flag is "not pending".
  */
@@ -267,6 +290,16 @@ function normalizeMetaState(state: MetaState): MetaState {
   // DUN-03 adds failed graph paths; a v4 save without the list simply has none.
   if (run !== null && run.graph !== undefined && run.failedNodes === undefined) {
     run.failedNodes = []
+  }
+  if (run !== null) {
+    const runWithDuel = run as unknown as {
+      pendingDuel?: { dice?: DiceCombatState }
+    }
+    if (runWithDuel.pendingDuel?.dice) {
+      normalizeDiceCombatState(runWithDuel.pendingDuel.dice)
+    }
+    const relayDice = run.tournament?.relay?.current?.dice
+    if (relayDice) normalizeDiceCombatState(relayDice)
   }
 
   return {
@@ -784,12 +817,17 @@ function validateDiceIntent(value: unknown, path: string): string | null {
   if (value.defense !== null && value.defense !== 'parry' && value.defense !== 'dodge') {
     return `${path}.defense is not a known defense`
   }
-  for (const key of ['attackRange', 'defenseRange'] as const) {
+  if (value.recovery !== undefined && !isBoolean(value.recovery)) {
+    return `${path}.recovery must be a boolean`
+  }
+  for (const key of ['attackRange', 'defenseRange', 'recoveryRange'] as const) {
     const range = validateNumberRange(value[key], `${path}.${key}`)
     if (range) return range
   }
-  for (const key of ['attackSum', 'defenseSum'] as const) {
-    if (!isNonNegativeNumber(value[key])) return `${path}.${key} must be non-negative`
+  for (const key of ['attackSum', 'defenseSum', 'recoverySum'] as const) {
+    if (value[key] !== undefined && !isNonNegativeNumber(value[key])) {
+      return `${path}.${key} must be non-negative`
+    }
   }
   if (!isBoolean(value.stunned)) return `${path}.stunned must be a boolean`
   return null
@@ -898,6 +936,15 @@ function validateDiceCombatState(value: unknown, path: string): string | null {
   if (!isNonNegativeNumber(value.stamina)) return `${path}.stamina must be non-negative`
   if (!isPositiveNumber(value.maxStamina)) {
     return `${path}.maxStamina must be a positive number`
+  }
+  if (value.enemyStamina !== undefined && !isNonNegativeNumber(value.enemyStamina)) {
+    return `${path}.enemyStamina must be non-negative`
+  }
+  if (
+    value.enemyMaxStamina !== undefined &&
+    !isPositiveNumber(value.enemyMaxStamina)
+  ) {
+    return `${path}.enemyMaxStamina must be a positive number`
   }
   if (!isNonNegativeNumber(value.breakMeter)) {
     return `${path}.breakMeter must be non-negative`

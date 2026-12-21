@@ -435,7 +435,9 @@
     "stunnedLine": "Stunned — skips its turn",
     "intentAttackLine": "Attack · {name}: {power}",
     "intentDefenseLine": "Defense · {name}: {power}",
+    "intentRecoveryLine": "Recovery · {power}",
     "intentNone": "{slot}: none",
+    "enemyStaminaTitle": "Enemy stamina {value}/{max}",
     "powerExact": "{value}",
     "powerRange": "~{lo}–{hi}",
     "intentHiddenHint": "Exact powers stay hidden until reveal or peek",
@@ -452,7 +454,8 @@
     },
     "slot": {
       "attack": "attack",
-      "defense": "defense"
+      "defense": "defense",
+      "recovery": "recovery"
     },
     "slotLabel": {
       "attack": "Attack slot",
@@ -525,7 +528,7 @@
       "placementTitle": "Placing dice",
       "placementText": "Drag a die onto a card or select a die and click a card. Place all 3 dice and press “Confirm move”. Dice on attack, defense, recovery and ability can be moved; focus dice are locked.",
       "staminaTitle": "Stamina and Break",
-      "staminaText": "Stamina no longer regenerates automatically between rounds. A card is available only if its cost (fast attack 3, heavy 4, defense and ability 2; recovery, peek and reroll 0) fits your current stamina; otherwise it is grey and rejects dice. Recovery grants +1/+3/+5 before costs are paid (capped at max). Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled. Traits are disabled in the tournament, so ability is unavailable."
+      "staminaText": "Stamina no longer regenerates automatically between rounds. Both sides have 10 stamina; a card is available only if its cost (fast attack 4, heavy 4, defense and ability 2; recovery, peek and reroll 0) fits current stamina; otherwise it is grey and rejects dice. Recovery grants +1/+3/+5 before costs are paid (capped at max). Ability requires an active faction banner. 3 full blocks fill Break: the enemy skips a turn and the next player hit is doubled. Traits are disabled in the tournament, so ability is unavailable."
     },
     "banner": {
       "reveal": "Placement revealed"
@@ -540,6 +543,7 @@
       "break": "Break {value}/{max}",
       "stun": "Stunned!",
       "recovery": "Stamina +{gain}",
+      "enemyBlocked": "Enemy cannot use: {name}",
       "ability": "Trait: {name}",
       "abilityOff": "Ability fizzled",
       "revive": "Revive +{hp}",

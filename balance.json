@@ -129,9 +129,9 @@
   "dice": {
     "diceCount": 3,
     "dieSides": 6,
-    "maxStamina": 6,
+    "maxStamina": 10,
     "cost": {
-      "fast": 3,
+      "fast": 4,
       "power": 4,
       "parry": 2,
       "dodge": 2,

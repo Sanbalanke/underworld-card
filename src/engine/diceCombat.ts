@@ -73,12 +73,16 @@ export function counters(defense: DefenseActionId, attack: AttackActionId): bool
 export interface EnemyIntent {
   attack: AttackActionId | null
   defense: DefenseActionId | null
+  /** True when the enemy placed any dice on Recovery (CBT-06). */
+  recovery: boolean
   /** Bounds over the hidden dice split, computed from visible enemy dice. */
   attackRange: [number, number] | null
   defenseRange: [number, number] | null
+  recoveryRange: [number, number] | null
   /** Exact hidden powers; only shown after peek or reveal. */
   attackSum: number
   defenseSum: number
+  recoverySum: number
   stunned: boolean
 }
 
@@ -102,6 +106,7 @@ export type DiceEvent =
   | { type: 'reveal'; side: Side; placement: (DiceActionId | null)[] }
   | { type: 'recovery'; side: Side; gain: number }
   | { type: 'stamina'; side: Side; value: number }
+  | { type: 'enemyBlocked'; action: DiceActionId }
   | { type: 'ability'; side: Side; faction: Faction; active: boolean }
   | {
       type: 'counter'
@@ -178,6 +183,9 @@ export interface DiceCombatState {
   focusUsed: DiceActionId | null
   stamina: number
   maxStamina: number
+  /** Enemy stamina (CBT-06): its own meter, spent by its cards and restored by recovery. */
+  enemyStamina: number
+  enemyMaxStamina: number
   breakMeter: number
   /** Enemy skips the current round (set when a Break stun was triggered). */
   enemyStunned: boolean
@@ -545,38 +553,42 @@ function planEnemy(state: DiceCombatState): void {
 
   let attack = hasAttack ? pickEnemyAttack(state) : null
   let defense = hasDefense ? pickEnemyDefense(state) : null
+  let recovery = false
 
-  // Enemy has no separate stamina meter (spec §3.2); it plans within the same
-  // per-round stamina budget as the player and never picks unaffordable cards.
-  const budget = state.maxStamina
+  // Enemy has its own stamina meter (CBT-06) and follows the same hard gate:
+  // it never plans a card above current stamina. If the chosen combination is
+  // too expensive, it tries a cheaper attack/defense, then attack/defense with
+  // the spare dice on recovery, and finally an all-in recovery turn.
+  const budget = state.enemyStamina
   if (enemyPlanCost(attack, defense, attackCount) > budget) {
     const originalAttackCount = attackCount
     const attackOptions: (AttackActionId | null)[] = hasAttack
       ? [attack, attack === 'fast' ? 'power' : 'fast', null]
       : [null]
-    const defenseOptions: (DefenseActionId | null)[] = hasDefense
-      ? [defense, null]
-      : [null]
+    const defenseChoices: (DefenseActionId | 'recovery' | null)[] = hasDefense
+      ? [defense, 'recovery', null]
+      : ['recovery', null]
     let chosenAttack: AttackActionId | null = null
     let chosenDefense: DefenseActionId | null = null
+    let chosenRecovery = false
     let chosenAttackCount = 0
     search: for (const candidateAttack of attackOptions) {
-      for (const candidateDefense of defenseOptions) {
+      for (const candidateDefense of defenseChoices) {
+        const candidateRecovery = candidateDefense === 'recovery'
+        const defenseAction = candidateRecovery ? null : candidateDefense
         const candidateCount =
           candidateAttack === null
             ? 0
-            : candidateDefense === null
+            : defenseAction === null && !candidateRecovery
               ? cfg.diceCount
               : originalAttackCount
         if (
-          enemyPlanCost(
-            candidateAttack,
-            candidateDefense,
-            candidateCount,
-          ) <= budget
+          enemyPlanCost(candidateAttack, defenseAction, candidateCount) <=
+          budget
         ) {
           chosenAttack = candidateAttack
-          chosenDefense = candidateDefense
+          chosenDefense = defenseAction
+          chosenRecovery = candidateRecovery
           chosenAttackCount = candidateCount
           break search
         }
@@ -584,6 +596,7 @@ function planEnemy(state: DiceCombatState): void {
     }
     attack = chosenAttack
     defense = chosenDefense
+    recovery = chosenRecovery
     attackCount = chosenAttackCount
     hasAttack = attack !== null
     hasDefense = defense !== null
@@ -591,35 +604,64 @@ function planEnemy(state: DiceCombatState): void {
 
   const order = sortedIndicesDesc(state.enemyDice)
   const placement = emptyPlacement()
+  const filler: DiceActionId | null = recovery ? 'recovery' : defense
 
   order.forEach((dieIndex, position) => {
     if (position < attackCount) {
       placement[dieIndex] = attack
     } else {
-      placement[dieIndex] = defense
+      placement[dieIndex] = filler
     }
   })
 
   state.enemyPlacement = placement
   const attackSum = attack ? actionSum(state, 'enemy', attack) : 0
   const defenseSum = defense ? actionSum(state, 'enemy', defense) : 0
-  const split = hasAttack && hasDefense
+  const recoveryCount = recovery
+    ? actionDice(state, 'enemy', 'recovery').length
+    : 0
+  // Recovery intent shows the stamina gain (1/2/3 dice = +1/+3/+5), not the
+  // dice sum: the gain depends only on how many dice land on the card.
+  const recoverySum = recovery
+    ? (cfg.recoveryGain[recoveryCount - 1] ?? 0)
+    : 0
+  const cardCount =
+    (hasAttack ? 1 : 0) + (hasDefense ? 1 : 0) + (recovery ? 1 : 0)
+  const split = cardCount > 1
   const totalSum = state.enemyDice.reduce((total, value) => total + value, 0)
   const spread = cfg.telegraphSpread
-  // All-in (a single card) is fully determined by the visible dice, so its
-  // telegraph is exact. A hidden split is bracketed ±spread around the real
-  // sum; peek/reveal later replaces it with the exact value in the view.
+  // All-in (a single card, including all-in recovery) is fully determined by
+  // the visible dice, so its telegraph is exact. A hidden split is bracketed
+  // ±spread around the real sum; peek/reveal later replaces it with the exact
+  // value in the view.
   const bracket = (sum: number): [number, number] => {
     if (!split) return [sum, sum]
     return [Math.max(0, sum - spread), Math.min(totalSum, sum + spread)]
   }
+  let recoveryRange: [number, number] | null = null
+  if (recovery) {
+    const otherCards = (hasAttack ? 1 : 0) + (hasDefense ? 1 : 0)
+    const minCount = 1
+    const maxCount = Math.max(minCount, cfg.diceCount - otherCards)
+    if (split && maxCount > minCount) {
+      recoveryRange = [
+        cfg.recoveryGain[minCount - 1] ?? 0,
+        cfg.recoveryGain[maxCount - 1] ?? 0,
+      ]
+    } else {
+      recoveryRange = [recoverySum, recoverySum]
+    }
+  }
   state.intent = {
     attack,
     defense,
+    recovery,
     attackRange: hasAttack ? bracket(attackSum) : null,
     defenseRange: hasDefense ? bracket(defenseSum) : null,
+    recoveryRange,
     attackSum,
     defenseSum,
+    recoverySum,
     stunned: false,
   }
 }
@@ -641,10 +683,13 @@ function startRound(state: DiceCombatState): void {
     state.intent = {
       attack: null,
       defense: null,
+      recovery: false,
       attackRange: null,
       defenseRange: null,
+      recoveryRange: null,
       attackSum: 0,
       defenseSum: 0,
+      recoverySum: 0,
       stunned: true,
     }
   } else {
@@ -698,10 +743,13 @@ export function createDiceCombat(
     intent: {
       attack: null,
       defense: null,
+      recovery: false,
       attackRange: null,
       defenseRange: null,
+      recoveryRange: null,
       attackSum: 0,
       defenseSum: 0,
+      recoverySum: 0,
       stunned: false,
     },
     revealed: false,
@@ -712,6 +760,8 @@ export function createDiceCombat(
       Math.min(balance.dice.maxStamina, options.playerStamina ?? balance.dice.maxStamina),
     ),
     maxStamina: balance.dice.maxStamina,
+    enemyStamina: balance.dice.maxStamina,
+    enemyMaxStamina: balance.dice.maxStamina,
     breakMeter: 0,
     enemyStunned: false,
     stunPending: false,
@@ -1024,14 +1074,27 @@ export function resolveRound(state: DiceCombatState): boolean {
   const playerActions = actionsWithDice(state.playerPlacement)
   const playerAttack = placedAttack(state, 'player')
   const playerDefense = placedDefense(state, 'player')
-  const enemyAttack = state.enemyStunned ? null : placedAttack(state, 'enemy')
-  const enemyDefense = state.enemyStunned ? null : placedDefense(state, 'enemy')
 
   const recoveryCount = actionDice(state, 'player', 'recovery').length
   const recoveryGain = balance.dice.recoveryGain[recoveryCount - 1] ?? 0
   if (recoveryGain > 0) {
     state.stamina = Math.min(state.maxStamina, state.stamina + recoveryGain)
     state.events.push({ type: 'recovery', side: 'player', gain: recoveryGain })
+  }
+
+  const enemyActions = state.enemyStunned
+    ? []
+    : actionsWithDice(state.enemyPlacement)
+  const enemyRecoveryCount = enemyActions.includes('recovery')
+    ? actionDice(state, 'enemy', 'recovery').length
+    : 0
+  const enemyRecoveryGain = balance.dice.recoveryGain[enemyRecoveryCount - 1] ?? 0
+  if (enemyRecoveryGain > 0) {
+    state.enemyStamina = Math.min(
+      state.enemyMaxStamina,
+      state.enemyStamina + enemyRecoveryGain,
+    )
+    state.events.push({ type: 'recovery', side: 'enemy', gain: enemyRecoveryGain })
   }
 
   let totalCost = 0
@@ -1042,6 +1105,34 @@ export function resolveRound(state: DiceCombatState): boolean {
   const abilityActive = hasAbility && abilityAvailable(state)
   state.stamina = Math.max(0, state.stamina - totalCost)
   state.events.push({ type: 'stamina', side: 'player', value: state.stamina })
+
+  // Enemy pays for its own cards from its stamina meter. The planner respects
+  // the gate; if a stale/crafted save planned something unaffordable, block
+  // the most expensive card and report it instead of applying it for free.
+  let enemyCost = 0
+  for (const action of enemyActions) {
+    enemyCost += balance.dice.cost[action]
+  }
+  if (enemyCost > state.enemyStamina) {
+    const byCost = enemyActions
+      .slice()
+      .sort((a, b) => balance.dice.cost[b] - balance.dice.cost[a])
+    for (const action of byCost) {
+      if (enemyCost <= state.enemyStamina) break
+      const cost = balance.dice.cost[action]
+      if (cost <= 0) continue
+      state.enemyPlacement = state.enemyPlacement.map((entry) =>
+        entry === action ? null : entry,
+      )
+      enemyCost -= cost
+      state.events.push({ type: 'enemyBlocked', action })
+    }
+  }
+  state.enemyStamina = Math.max(0, state.enemyStamina - enemyCost)
+  state.events.push({ type: 'stamina', side: 'enemy', value: state.enemyStamina })
+
+  const enemyAttack = state.enemyStunned ? null : placedAttack(state, 'enemy')
+  const enemyDefense = state.enemyStunned ? null : placedDefense(state, 'enemy')
 
   let abilityBonus = 0
   if (hasAbility) {
@@ -1094,16 +1185,23 @@ export function advanceDiceRound(state: DiceCombatState): boolean {
 /** Exact enemy power for a card; only meaningful after peek or reveal. */
 export function enemyPower(
   state: DiceCombatState,
-  slot: 'attack' | 'defense',
+  slot: 'attack' | 'defense' | 'recovery',
 ): number {
   if (slot === 'attack') {
     return state.intent.attack
       ? actionSum(state, 'enemy', state.intent.attack)
       : 0
   }
-  return state.intent.defense
-    ? actionSum(state, 'enemy', state.intent.defense)
-    : 0
+  if (slot === 'defense') {
+    return state.intent.defense
+      ? actionSum(state, 'enemy', state.intent.defense)
+      : 0
+  }
+  if (!state.intent.recovery) return 0
+  return (
+    balance.dice.recoveryGain[actionDice(state, 'enemy', 'recovery').length - 1] ??
+    0
+  )
 }
 
 export interface DamagePreview {

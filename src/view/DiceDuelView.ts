@@ -29,7 +29,7 @@ const CARD_STEP = CARD_W + CARD_GAP
 const ROW_X = 61
 const ROW_Y = 720
 const ROW_W = 1798
-const ROW_H = 258
+const ROW_H = 264
 const SCROLL_H = 6
 const DIE_SIZE = 58
 const MINI_DIE = 34
@@ -85,13 +85,16 @@ const CONTROL_Y = {
   confirm: CONTROL_CARD.y + 381,
 }
 const INTENT_Y = {
-  name: INTENT_CARD.y + 26,
-  trait: INTENT_CARD.y + 52,
-  diceLabel: INTENT_CARD.y + 80,
-  dice: INTENT_CARD.y + 126,
-  mark: INTENT_CARD.y + 166,
-  attack: INTENT_CARD.y + 236,
-  defense: INTENT_CARD.y + 288,
+  name: INTENT_CARD.y + 24,
+  trait: INTENT_CARD.y + 48,
+  staminaLabel: INTENT_CARD.y + 70,
+  staminaBar: INTENT_CARD.y + 82,
+  diceLabel: INTENT_CARD.y + 108,
+  dice: INTENT_CARD.y + 150,
+  mark: INTENT_CARD.y + 184,
+  attack: INTENT_CARD.y + 234,
+  defense: INTENT_CARD.y + 282,
+  recovery: INTENT_CARD.y + 330,
 }
 
 export interface DiceDuelScreenOptions {
@@ -334,12 +337,14 @@ export class DiceDuelView {
     this.layer.add(this.turnFrames.enemy)
 
     // Action card row with horizontal scrolling only as a narrow fallback.
-    // All 8 cards fit at 1920 without clipping or a visible scrollbar.
-    const maskY = ROW_Y + 4
+    // All 8 cards fit at 1920 without clipping or a visible scrollbar. The
+    // mask leaves padding around the cards so top strokes, titles and costs
+    // stay fully visible (CBT-06).
+    const maskY = ROW_Y - 8
     this.cardsContainer = scene.add.container(ROW_X, ROW_Y)
     Phaser.Actions.AddMaskShape(this.cardsContainer, {
       shape: 'rectangle',
-      region: new Phaser.Geom.Rectangle(ROW_X, maskY, ROW_W, ROW_H - 8),
+      region: new Phaser.Geom.Rectangle(ROW_X - 8, maskY, ROW_W + 16, ROW_H + 16),
     })
     this.layer.add(this.cardsContainer)
 
@@ -823,6 +828,40 @@ export class DiceDuelView {
       )
     }
 
+    // Enemy stamina meter (CBT-06): same 10-cell layout as the player's, but
+    // compact and shown on the intent card so its gate is readable.
+    this.intentContainer.add(
+      scene.add
+        .text(
+          left,
+          INTENT_Y.staminaLabel,
+          t('dice.enemyStaminaTitle', {
+            value: state.enemyStamina,
+            max: state.enemyMaxStamina,
+          }),
+          {
+            fontFamily: L.family.sans,
+            fontSize: L.font.tiny,
+            color: colorToCss(L.color.dim),
+          },
+        )
+        .setOrigin(0, 0.5),
+    )
+    const enemyStaminaG = scene.add.graphics()
+    const enemySegGap = 3
+    const enemySegW =
+      (INTENT_CARD.w - 32 - (state.enemyMaxStamina - 1) * enemySegGap) /
+      state.enemyMaxStamina
+    for (let i = 0; i < state.enemyMaxStamina; i += 1) {
+      const filled = i < state.enemyStamina
+      const px = left + i * (enemySegW + enemySegGap)
+      enemyStaminaG.fillStyle(filled ? L.color.xp : L.color.overlay, 1)
+      enemyStaminaG.fillRoundedRect(px, INTENT_Y.staminaBar, enemySegW, 12, 4)
+      enemyStaminaG.lineStyle(1, filled ? L.color.xp : L.color.line, 1)
+      enemyStaminaG.strokeRoundedRect(px, INTENT_Y.staminaBar, enemySegW, 12, 4)
+    }
+    this.intentContainer.add(enemyStaminaG)
+
     this.intentContainer.add(
       scene.add
         .text(left, INTENT_Y.diceLabel, t('dice.enemyDice'), {
@@ -843,7 +882,9 @@ export class DiceDuelView {
           ? L.color.danger
           : placement === 'parry' || placement === 'dodge'
             ? L.color.success
-            : L.color.gold
+            : placement === 'recovery'
+              ? L.color.xp
+              : L.color.gold
       const dg = scene.add.graphics()
       dg.fillStyle(L.color.surface, 1)
       dg.fillRoundedRect(
@@ -873,7 +914,11 @@ export class DiceDuelView {
       )
     })
 
-    const split = intent.attack !== null && intent.defense !== null
+    const split =
+      (intent.attack !== null ? 1 : 0) +
+        (intent.defense !== null ? 1 : 0) +
+        (intent.recovery ? 1 : 0) >
+      1
     if (exact) {
       if (!state.enemyStunned) {
         const mark = state.revealed
@@ -908,7 +953,10 @@ export class DiceDuelView {
       )
     }
 
-    const power = (slot: 'attack' | 'defense', range: [number, number] | null): string => {
+    const power = (
+      slot: 'attack' | 'defense' | 'recovery',
+      range: [number, number] | null,
+    ): string => {
       if (exact) return t('dice.powerExact', { value: enemyPower(state, slot) })
       if (!range) return '—'
       if (range[0] === range[1]) {
@@ -942,6 +990,11 @@ export class DiceDuelView {
             power: power('defense', intent.defenseRange),
           })
         : t('dice.intentNone', { slot: t('dice.slot.defense') })
+      const recoveryText = intent.recovery
+        ? t('dice.intentRecoveryLine', {
+            power: power('recovery', intent.recoveryRange),
+          })
+        : t('dice.intentNone', { slot: t('dice.slot.recovery') })
       this.intentContainer.add(
         scene.add
           .text(centerX, INTENT_Y.attack, attackText, {
@@ -959,6 +1012,17 @@ export class DiceDuelView {
             fontFamily: L.family.sans,
             fontSize: L.font.body,
             color: colorToCss(intent.defense ? L.color.success : L.color.mute),
+            align: 'center',
+            wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
+          })
+          .setOrigin(0.5, 0),
+      )
+      this.intentContainer.add(
+        scene.add
+          .text(centerX, INTENT_Y.recovery, recoveryText, {
+            fontFamily: L.family.sans,
+            fontSize: L.font.body,
+            color: colorToCss(intent.recovery ? L.color.success : L.color.mute),
             align: 'center',
             wordWrap: { width: INTENT_CARD.w - 32, useAdvancedWrap: true },
           })

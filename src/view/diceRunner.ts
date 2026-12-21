@@ -135,9 +135,19 @@ export function applyDiceEvent(
     case 'recovery':
       audio.play('deploy')
       screen.spawnFloater(
-        'player',
+        event.side,
         t('dice.float.recovery', { gain: event.gain }),
         L.color.xp,
+      )
+      break
+    case 'enemyBlocked':
+      audio.play('press')
+      screen.spawnFloater(
+        'enemy',
+        t('dice.float.enemyBlocked', {
+          name: t(`dice.action.${event.action}`),
+        }),
+        L.color.warning,
       )
       break
     case 'ability':
