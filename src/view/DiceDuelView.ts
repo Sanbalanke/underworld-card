@@ -19,6 +19,7 @@ import {
 import { t, traitName } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { L, VIEW } from './layout.ts'
+import { HELP_BUTTON_LEFT } from './onboardingHelp.ts'
 import { colorToCss, type SideNames } from './presentation.ts'
 import { addOutlineButton } from './uiButton.ts'
 
@@ -46,12 +47,7 @@ const CARD_CHIP_Y = CARD_H - 28
 const HEADER_HELP_W = 172
 const HEADER_SPEED_W = 150
 const HEADER_SPEED_X =
-  VIEW.W -
-  L.margin -
-  L.headerBtnH * 2 -
-  L.headerToggleGap -
-  L.headerBtnGap -
-  HEADER_SPEED_W / 2
+  HELP_BUTTON_LEFT - L.headerBtnGap - HEADER_SPEED_W / 2
 const HEADER_HELP_X =
   HEADER_SPEED_X - HEADER_SPEED_W / 2 - L.headerBtnGap - HEADER_HELP_W / 2
 

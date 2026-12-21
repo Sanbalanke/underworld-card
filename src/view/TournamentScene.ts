@@ -34,12 +34,10 @@ import type { Card, Faction } from '../engine/types.ts'
 import { cardName as localizedCardName, factionName, t } from '../i18n.ts'
 import { CardView, type CardVM } from './CardView.ts'
 import { attachAutosaveIndicator } from './autosave.ts'
-import { addAudioToggle } from './audioToggle.ts'
 import { DiceDuelView } from './DiceDuelView.ts'
 import { animateDiceRound } from './diceRunner.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
-import { addLocaleToggle } from './localeToggle.ts'
-import { addSceneNav } from './navBar.ts'
+import { addHeaderControls, addSceneNav } from './navBar.ts'
 import {
   FACTION_COLORS,
   colorToCss,
@@ -144,10 +142,9 @@ export class TournamentScene extends Phaser.Scene {
     }
 
     if (run.tournament.relay !== undefined) {
-      // Resumed battle: keep the shared header toggles reachable even though
+      // Resumed battle: keep the shared header controls reachable even though
       // the round panel is replaced by the dice duel overlay.
-      addAudioToggle(this)
-      addLocaleToggle(this)
+      addHeaderControls(this)
       const relay = settleTournamentRelay(run, { seed: run.seed })
       this.store.recordRound(run)
       if (relay.winner !== null) {

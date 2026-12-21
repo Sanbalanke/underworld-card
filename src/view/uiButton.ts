@@ -29,6 +29,8 @@ export interface OutlineButtonConfig {
   hoverSound?: boolean
   /** Play the brighter confirm tick on pointerdown. Disabled buttons stay silent. */
   pressSound?: boolean
+  /** Optional hover hook for header controls that pair with a tooltip. */
+  onHover?: (hovered: boolean) => void
   parent?: Phaser.GameObjects.Container
 }
 
@@ -161,12 +163,14 @@ export function addOutlineButton(
       hit
         .on('pointerover', () => {
           hovered = true
+          config.onHover?.(true)
           if (config.hoverSound) audio.play('hover')
           draw()
         })
         .on('pointerout', () => {
           hovered = false
           pressed = false
+          config.onHover?.(false)
           container.setScale(1)
           draw()
         })
@@ -190,6 +194,7 @@ export function addOutlineButton(
       } else {
         hit.disableInteractive()
       }
+      if (hovered) config.onHover?.(false)
       hovered = false
       container.setScale(1)
     }

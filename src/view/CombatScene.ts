@@ -15,6 +15,7 @@ import {
   type SideNames,
 } from './presentation.ts'
 import { addSceneNav } from './navBar.ts'
+import { HELP_BUTTON_LEFT } from './onboardingHelp.ts'
 import { summarizeCombat } from './results.ts'
 import { COMBAT_SANDBOX_LABEL, SCENES } from './routing.ts'
 import { addSceneBackground } from './sceneBackground.ts'
@@ -119,10 +120,10 @@ export class CombatScene extends Phaser.Scene {
     addSceneNav(this, SCENES.combat)
 
     const button = addOutlineButton(this, {
-      x: VIEW.W - L.margin - 164,
-      y: L.margin + 8,
+      x: HELP_BUTTON_LEFT - L.headerBtnGap - 100,
+      y: L.headerCenterY,
       width: 200,
-      height: 44,
+      height: L.headerBtnH,
       label: t('combat.speed', { speed: 1 }),
       onClick: () => this.toggleSpeed(),
     })

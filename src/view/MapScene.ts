@@ -61,7 +61,7 @@ import { DiceDuelView } from './DiceDuelView.ts'
 import { TRAIT_TYPES, animateDiceRound } from './diceRunner.ts'
 import { runResultView } from './dungeonResults.ts'
 import { L, TEXT_SHADOW, VIEW } from './layout.ts'
-import { addSceneNav } from './navBar.ts'
+import { addHeaderControls, addSceneNav } from './navBar.ts'
 import {
   ARTIFACT_GLYPHS,
   colorToCss,
@@ -92,8 +92,6 @@ import {
   startScene,
 } from './transitions.ts'
 import { addOutlineButton } from './uiButton.ts'
-import { addAudioToggle } from './audioToggle.ts'
-import { addLocaleToggle } from './localeToggle.ts'
 
 const CARD_SCALE = L.squadCardScale
 const CARD_W = L.cardW * CARD_SCALE
@@ -225,7 +223,7 @@ export class MapScene extends Phaser.Scene {
     if (this.resolution) {
       const resolution = this.resolution
       this.resolution = null
-      addAudioToggle(this)
+      addHeaderControls(this)
       this.showResults(resolution)
       return
     }
@@ -247,9 +245,8 @@ export class MapScene extends Phaser.Scene {
       }
       if (this.run.pendingDuel) {
         // Resumed duels skip `buildMap`, which normally mounts the shared
-        // header toggles; keep the global audio/locale controls available.
-        addAudioToggle(this)
-        addLocaleToggle(this)
+        // header controls; keep the global help/audio/locale controls available.
+        addHeaderControls(this)
         this.resumeDuel(this.run, this.run.pendingDuel)
         return
       }

@@ -8,12 +8,11 @@ import { L, TEXT_SHADOW, VIEW } from './layout.ts'
 import {
   completeOnboarding,
   needsOnboarding,
-  onboardingTips,
 } from './onboarding.ts'
+import { showOnboardingOverlay } from './onboardingOverlay.ts'
 import { colorToCss } from './presentation.ts'
 import { addGoalTracker } from './goalTracker.ts'
-import { addAudioToggle } from './audioToggle.ts'
-import { addLocaleToggle } from './localeToggle.ts'
+import { addHeaderControls } from './navBar.ts'
 import { SCENES, menuActions, type MenuAction } from './routing.ts'
 import { addSceneBackground, preloadSceneBackground } from './sceneBackground.ts'
 import { preloadCardArt } from './cardArt.ts'
@@ -63,8 +62,7 @@ export class MenuScene extends Phaser.Scene {
     this.buildButtons()
     this.buildGoalTracker()
     this.buildWarning()
-    addAudioToggle(this)
-    addLocaleToggle(this)
+    addHeaderControls(this)
 
     if (this.store.state.campaignWon) {
       this.buildCampaignVictory()
@@ -230,66 +228,11 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private buildOnboarding(): void {
-    const mark = markOverlay(this)
-    const layer = this.add.container(0, 0)
-    const dim = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2, VIEW.W, VIEW.H, 0x000000, 0.84)
-      .setInteractive()
-    layer.add(dim)
-
-    const panel = this.add
-      .rectangle(VIEW.W / 2, VIEW.H / 2, 1120, 560, L.color.surface2)
-      .setStrokeStyle(3, L.color.gold)
-    layer.add(panel)
-
-    layer.add(
-      this.add
-        .text(VIEW.W / 2, VIEW.H / 2 - 216, t('menu.onboardingTitle'), {
-          fontFamily: L.family.serif,
-          fontSize: L.font.title,
-          color: colorToCss(L.color.gold),
-        })
-        .setOrigin(0.5),
-    )
-
-    const top = VIEW.H / 2 - 148
-    const step = 104
-
-    onboardingTips().forEach((tip, index) => {
-      layer.add(
-        this.add
-          .text(VIEW.W / 2 - 470, top + index * step, `${index + 1}`, {
-            fontFamily: L.family.serif,
-            fontSize: L.font.title,
-            color: colorToCss(L.color.xp),
-          })
-          .setOrigin(0.5, 0),
-      )
-      layer.add(
-        this.add.text(VIEW.W / 2 - 420, top + index * step, tip, {
-          fontFamily: L.family.sans,
-          fontSize: L.font.body,
-          color: colorToCss(L.color.ink),
-          wordWrap: { width: 860, useAdvancedWrap: true },
-        }),
-      )
-    })
-
-    const button = addOutlineButton(this, {
-      x: VIEW.W / 2,
-      y: VIEW.H / 2 + 196,
-      width: 320,
-      height: 58,
-      label: t('menu.understood'),
-      primary: true,
-      fontSize: L.font.h2,
-      onClick: () => {
+    showOnboardingOverlay(this, {
+      onClose: () => {
         completeOnboarding(this.store.state)
         this.store.save()
-        layer.destroy(true)
       },
     })
-    layer.add(button.container)
-    revealNewChildren(this, mark)
   }
 }

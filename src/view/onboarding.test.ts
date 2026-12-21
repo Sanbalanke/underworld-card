@@ -33,10 +33,10 @@ function fakeStorage(
 }
 
 describe('first-run onboarding', () => {
-  it('shows three hints on a fresh save and only until dismissed', () => {
+  it('shows six hints on a fresh save and only until dismissed', () => {
     const state = createNewGame()
 
-    expect(ONBOARDING_TIPS).toHaveLength(3)
+    expect(ONBOARDING_TIPS).toHaveLength(6)
     expect(ONBOARDING_TIPS.every((tip) => tip.length > 0)).toBe(true)
     expect(needsOnboarding(state)).toBe(true)
 
