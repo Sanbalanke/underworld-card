@@ -1,4 +1,4 @@
-import rawBalance from '../../balance.json'
+import { assetUrl } from '../assetUrl.ts'
 import type { CombatClass, Faction } from './types.ts'
 
 export const COMBAT_ORDERS = ['speed'] as const
@@ -23,6 +23,7 @@ export interface CombatConfig {
   tieBreak: string
   defaultSeed: number
   speedOptions: number[]
+  damageMode?: string
   classSpeed: Record<CombatClass, number>
 }
 
@@ -260,8 +261,18 @@ export interface Balance {
   nodeMap: NodeMapConfig
 }
 
-/** Single source of every game number. Compile-time checked against balance.json. */
-export const balance = rawBalance satisfies Balance
+/** Single source of every game number; runtime JSON is typed as `Balance`. */
+const rawBalance: unknown =
+  import.meta.env.MODE === 'test'
+    ? (await import('../../balance.json')).default
+    : await fetch(assetUrl('balance.json')).then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to load balance.json: HTTP ${response.status}`)
+        }
+        return response.json() as Promise<unknown>
+      })
+
+export const balance: Balance = rawBalance as Balance
 
 export function loadBalance(): Balance {
   return balance

@@ -12,7 +12,7 @@ Workflow (согласовано): новые юнит-тесты НЕ обяз�
 
 Легенда: ✅ DONE (закрыт, коммит указан) · ⏳ NEXT (в очереди) · 🔒 FULL (полная версия, не в прототипе).
 
-Порядок очереди: **V-04 ✅ → XP-01 ✅ → TR-01 ✅ → EC-01 ✅ → UI-02 ✅ → BG-01 ✅ → UI-03 ✅ → UI-04 ✅ → DUN-02 ✅ → DUN-03 ✅ → BAL-02 ✅ → INIT-01 ✅ → ART-01 ✅ → UI-01 ✅ → DUN-04 ✅ → DUN-05 ✅ → SHOP-01 ✅ → DUN-06 ✅ → I18N-01 ✅ → UI-05 ✅ → CBT-01 ✅ → CBT-02 ✅ → CBT-03 ✅ → CBT-04 ✅ → CBT-05 ✅ → CBT-06 ✅ → CBT-07 ✅ → WEB-02 ✅ → QA-01 → DOC-01**.
+Порядок очереди: **V-04 ✅ → XP-01 ✅ → TR-01 ✅ → EC-01 ✅ → UI-02 ✅ → BG-01 ✅ → UI-03 ✅ → UI-04 ✅ → DUN-02 ✅ → DUN-03 ✅ → BAL-02 ✅ → INIT-01 ✅ → ART-01 ✅ → UI-01 ✅ → DUN-04 ✅ → DUN-05 ✅ → SHOP-01 ✅ → DUN-06 ✅ → I18N-01 ✅ → UI-05 ✅ → CBT-01 ✅ → CBT-02 ✅ → CBT-03 ✅ → CBT-04 ✅ → CBT-05 ✅ → CBT-06 ✅ → CBT-07 ✅ → WEB-02 ✅ → WEB-03 ✅ → QA-01 → DOC-01**.
 PERF-01 (скоростные правки / staged-loading) отложен на полную версию: 🔒 FULL, вне очереди.
 UI-вариант «веер карт действий» протестирован и ОТКЛОНЁН; принят ряд крупных карт (CBT-01).
 Текущая база: trait- и economy/dungeon-тесты переписаны под TR-01/EC-01; прогон — по договорённости.
@@ -472,6 +472,19 @@ riposte и Break/ошеломление/×2 работают; восстанов
 `assets/`, `bg/`, `art/` и JSON, затем пакует `dist\*` в zip с `index.html` в корне.
 Проверка: `node package-itch.mjs` — зелёный; `npm test` — 28 файлов / 339 тестов.
 Коммит [WEB-02].
+
+## WEB-03 Single-file сборка для itch.io ✅ DONE [WEB-03]
+`vite-plugin-singlefile` инлайнит JS/CSS в `dist/index.html` (`<script type="module">` без
+`src`, стили в `<style>`), отдельного запроса `assets/*.js` нет. Данные
+`cards.json`/`balance.json`/`factionBalance.json` загружаются runtime через
+`fetch(assetUrl(...))`, фоны/арты — через `assetUrl`; в `dist` и zip есть `bg/`, `art/`,
+JSON (папка `assets/` не требуется). `package-itch.mjs` проверяет инлайновый
+`index.html`, отсутствие абсолютных и `assets/*`-ссылок и runtime-путей, наличие
+данных в dist/zip, пакует `dist` через .NET `ZipFile` (Windows) / `zip` (Unix) с
+прямыми слэшами и `index.html` в корне без префикса `dist/`.
+Проверка: `node package-itch.mjs` — `✓ single-file index.html + zip корректен`;
+`npm test` — 28/339; headless Chrome на вложенном пути — 200 для JSON/фонов/артов,
+`assets/*.js` не запрашивается, консоль без ошибок. Коммит [WEB-03].
 
 ---
 

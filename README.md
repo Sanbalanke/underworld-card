@@ -10,6 +10,12 @@
 `base: './'`, поэтому тот же архив работает и на статических хостингах без настройки
 путей. Чек-лист и результаты проверки — в `docs/qa-report.md`.
 
+Для itch.io используется single-file сборка: `vite-plugin-singlefile` инлайнит JS и CSS
+в `dist/index.html`, а данные (`cards.json`, `balance.json`, `factionBalance.json`) и
+графика (`bg/`, `art/`) остаются внешними и запрашиваются относительно `index.html`.
+Собрать и упаковать архив: `node package-itch.mjs` → `underworld-card-itch.zip`
+(`index.html` в корне архива).
+
 ## Запуск
 
 ```bash

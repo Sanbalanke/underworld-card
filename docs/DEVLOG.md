@@ -2743,3 +2743,55 @@ all-in восстановление»; тикет требовал «восст�
 корневые файлы и обновляются скриптом сборки; если они не нужны в git, их можно
 добавить в `.gitignore` без изменения runtime (данные уже в бандле).
 
+---
+
+## WEB-03 — Single-file сборка для itch.io
+
+**Дата/коммит.** 21.12.2026. Коммит `[WEB-03]`.
+
+**Что сделано.**
+- `package.json`/`package-lock.json`: добавлена dev-зависимость `vite-plugin-singlefile`.
+- `vite.config.ts`: подключён `viteSingleFile()`, `base: "./"`,
+  `build.outDir: "dist"`, `chunkSizeWarningLimit: 4000`, `cssCodeSplit: false`,
+  `assetsInlineLimit: 100000000`. После сборки остаётся `dist/index.html` с инлайн
+  `<style>` и `<script type="module">` без `src`; `dist/assets/` больше не создаётся.
+- Данные стали внешними runtime-ресурсами: `src/engine/balance.ts` и
+  `src/engine/cards.ts` загружают `balance.json`, `cards.json`, `factionBalance.json`
+  через `fetch(assetUrl(...))` с понятной ошибкой при не-OK ответе. Для Vitest
+  (`import.meta.env.MODE === 'test'`) оставлена ветка с динамическим импортом JSON,
+  чтобы существующие синхронные тесты и API `loadCards()`/`balance` работали без
+  изменений; production-сборка эту ветку вырезает (67 → 65 модулей, JSON не попадает
+  в HTML). В `CombatConfig` добавлен optional `damageMode?: string` для сохранения
+  типа после отказа от статического импорта JSON.
+- `package-itch.mjs`: проверяет инлайновый `index.html` (module-скрипт без `src`,
+  наличие `<style>`, отсутствие внешних `<script src>`, ссылок `assets/*`, абсолютных
+  `src`/`href` и абсолютных runtime-путей в inline-JS); требует в `dist` только `bg/`,
+  `art/`, `cards.json`, `balance.json`, `factionBalance.json`; пакует `dist` через .NET
+  `ZipFile`/`ZipArchive` на Windows (с явными прямыми слэшами в именах записей, так как
+  `CreateFromDirectory` в .NET Framework пишет `\`) и через `zip -r` на Unix. Проверяет
+  корневой `index.html`, отсутствие префикса `dist/`/`./` и обратных слэшей, наличие
+  `bg/`, `art/` и JSON в архиве. Итог: `✓ single-file index.html + zip корректен`.
+- `README.md`: упомянуты single-file сборка для itch.io и команда
+  `node package-itch.mjs`. `docs/tickets.md`: WEB-03 добавлен в очередь после WEB-02 и
+  отмечен ✅ DONE. Механика, сейв, i18n и баланс не менялись.
+
+**Проверка.** `node package-itch.mjs` — зелёный (`✓ single-file index.html + zip
+корректен`); `npm test` — 28 файлов / 339 тестов; `tsc` в составе build — чисто.
+`vite preview` отдаёт 200 для `index.html`, JSON, фонов и артов. Headless Chrome на
+локальном сервере с вложенным путём `/game/`: один canvas, фон меню применился,
+инлайн module-скрипт без `src`, 200 для `cards.json`/`balance.json`/
+`factionBalance.json`, `bg/menu.png` и всех 60 артов, запросов `assets/*.js` нет,
+консоль/исключения/loading failed пусты, внешних (не из `/game/`) запросов нет.
+Загрузка архива на itch.io и финальная ручная приёмка — за пользователем.
+
+**Что осталось неоднозначным.** (1) В тикете упомянуты `fetch(assetUrl("cards.json"))`
+и `fetch(assetUrl("balance.json"))`; для полноты внешними сделаны все три JSON,
+включая `factionBalance.json`, хотя он тоже требуется в `dist`/zip. (2) Ветка
+`import.meta.env.MODE === 'test'` с динамическим импортом JSON нужна только для
+существующих Vitest-тестов; в production она вырезается, но если тесты когда-нибудь
+пойдут в другом режиме, условие придётся расширить. (3) `CreateFromDirectory` .NET
+создавал записи с `\`, поэтому использовано ручное создание записей через
+`ZipFile.Open` + `CreateEntryFromFile` с заменой на `/`; на Unix остаётся `zip -r`.
+(4) Имя архива по-прежнему `underworld-card-itch.zip` (задаётся `zipName` в
+`package-itch.mjs`).
+

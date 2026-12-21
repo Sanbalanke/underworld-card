@@ -1,12 +1,13 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
-// https://vite.dev/config/
 export default defineConfig({
-  // Relative asset URLs keep the same dist working on GitHub Pages project
-  // sites and on static zip hosts such as itch.io.
-  base: './',
-  devtools: {
-    // Remove this `apply` property to enable devtools for build as well
-    apply: 'serve',
+  base: "./",
+  plugins: [viteSingleFile()],
+  build: {
+    outDir: "dist",
+    chunkSizeWarningLimit: 4000,
+    cssCodeSplit: false,
+    assetsInlineLimit: 100000000,
   },
-})
+});

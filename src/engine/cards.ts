@@ -1,11 +1,31 @@
-import rawCards from '../../cards.json'
-import rawFactionBalance from '../data/factionBalance.json'
+import { assetUrl } from '../assetUrl.ts'
 import {
   COMBAT_CLASSES,
   FACTIONS,
   type Card,
   type CardLevel,
 } from './types.ts'
+
+const [rawCards, rawFactionBalance]: [unknown, unknown] =
+  import.meta.env.MODE === 'test'
+    ? await Promise.all([
+        import('../../cards.json').then((module) => module.default as unknown),
+        import('../data/factionBalance.json').then((module) => module.default as unknown),
+      ])
+    : await Promise.all([
+        fetch(assetUrl('cards.json')).then(async (response) => {
+          if (!response.ok) {
+            throw new Error(`Failed to load cards.json: HTTP ${response.status}`)
+          }
+          return response.json() as Promise<unknown>
+        }),
+        fetch(assetUrl('factionBalance.json')).then(async (response) => {
+          if (!response.ok) {
+            throw new Error(`Failed to load factionBalance.json: HTTP ${response.status}`)
+          }
+          return response.json() as Promise<unknown>
+        }),
+      ])
 
 export class CardValidationError extends Error {
   readonly issues: string[]
