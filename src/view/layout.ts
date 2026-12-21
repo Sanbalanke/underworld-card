@@ -1,5 +1,9 @@
 export const VIEW = { W: 1920, H: 1080 } as const
 
+/** Full-size duel card footprint shared by CardViews, control and intent. */
+const FULL_CARD_W = 300
+const FULL_CARD_H = 420
+
 /** Soft shadow for labels drawn directly over scene art (UI-04). */
 export const TEXT_SHADOW = {
   offsetX: 0,
@@ -20,13 +24,42 @@ export const L = {
   /** Canonical card scale shared by the squad and dungeon rosters. */
   squadCardScale: 0.7,
   panelW: 430,
-  cardW: 300,
-  cardH: 420,
+  cardW: FULL_CARD_W,
+  cardH: FULL_CARD_H,
+  /** CBT-07: one footprint for both duel panels and both CardViews. */
+  controlCardW: FULL_CARD_W,
+  controlCardH: FULL_CARD_H,
+  intentCardW: FULL_CARD_W,
+  intentCardH: FULL_CARD_H,
+  /** Action-row cards: 8×216 + 7×10 = 1798, exactly the 1920 row width. */
+  actionCardW: 216,
+  actionCardH: 310,
+  actionCardGap: 10,
+  dieSize: 58,
+  miniDieSize: 34,
+  factionIconSize: 24,
+  speedPipSize: 20,
+  artifactIconSize: 10,
+  /** Shared meter tokens: player stamina, enemy stamina and Break pips. */
+  meter: {
+    labelSize: '13px',
+    pipH: 18,
+    pipGap: 4,
+    breakGap: 8,
+    radius: 5,
+    strokeWidth: 1.5,
+  },
+  /** Shared header controls so help/speed/RU/EN/mute sit on one baseline. */
+  headerBtnH: 44,
+  headerCenterY: 38,
+  headerBtnGap: 12,
+  headerToggleGap: 8,
   cellW: 320,
   cellH: 460,
   font: {
     title: '30px', h2: '20px', body: '16px', small: '13px', tiny: '11px',
     cardName: '15px', cardNum: '20px',
+    actionTitle: '20px', actionMeta: '13px', actionDesc: '14px', actionPreview: '16px',
   },
   family: { serif: 'Georgia, serif', sans: 'Arial, sans-serif', mono: 'Consolas, monospace' },
   color: {

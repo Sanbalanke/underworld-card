@@ -3,7 +3,7 @@ import { audio } from './audio.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
-const TOGGLE_SIZE = 44
+const TOGGLE_SIZE = L.headerBtnH
 const TOGGLE_RIGHT = VIEW.W - L.margin - TOGGLE_SIZE / 2
 
 function labelFor(muted: boolean): string {
@@ -18,7 +18,7 @@ function labelFor(muted: boolean): string {
 export function addAudioToggle(
   scene: Phaser.Scene,
   x = TOGGLE_RIGHT,
-  y = 38,
+  y = L.headerCenterY,
 ): Phaser.GameObjects.Container {
   const container = scene.add.container(x, y).setDepth(200)
   const bg = scene.add.graphics()

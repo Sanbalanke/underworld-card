@@ -22,21 +22,38 @@ import { L, VIEW } from './layout.ts'
 import { colorToCss, type SideNames } from './presentation.ts'
 import { addOutlineButton } from './uiButton.ts'
 
-const CARD_W = 216
-const CARD_H = 252
-const CARD_GAP = 10
+const CARD_W = L.actionCardW
+const CARD_H = L.actionCardH
+const CARD_GAP = L.actionCardGap
 const CARD_STEP = CARD_W + CARD_GAP
 const ROW_X = 61
-const ROW_Y = 720
+const ROW_Y = 700
 const ROW_W = 1798
-const ROW_H = 264
+const ROW_H = CARD_H + 12
 const SCROLL_H = 6
-const DIE_SIZE = 58
-const MINI_DIE = 34
-const CARD_TITLE_FONT = '19px'
-const CARD_PREVIEW_FONT = '15px'
-const CARD_DESC_FONT = '12px'
-const CARD_SLOT_FONT = '11px'
+const DIE_SIZE = L.dieSize
+const MINI_DIE = L.miniDieSize
+const CARD_TITLE_FONT = L.font.actionTitle
+const CARD_PREVIEW_FONT = L.font.actionPreview
+const CARD_DESC_FONT = L.font.actionDesc
+const CARD_SLOT_FONT = L.font.actionMeta
+const CARD_TITLE_Y = 30
+const CARD_META_Y = 60
+const CARD_DESC_Y = 86
+const CARD_PREVIEW_Y = 178
+const CARD_CHIP_Y = CARD_H - 28
+
+const HEADER_HELP_W = 172
+const HEADER_SPEED_W = 150
+const HEADER_SPEED_X =
+  VIEW.W -
+  L.margin -
+  L.headerBtnH * 2 -
+  L.headerToggleGap -
+  L.headerBtnGap -
+  HEADER_SPEED_W / 2
+const HEADER_HELP_X =
+  HEADER_SPEED_X - HEADER_SPEED_W / 2 - L.headerBtnGap - HEADER_HELP_W / 2
 
 const ACTION_COLOR: Record<DiceActionId, number> = {
   fast: 0x4cc3ff,
@@ -59,8 +76,18 @@ const TRAIT_KEYS: Record<string, string> = {
 const FULL_CARD_SCALE = 1
 const PLAYER_CARD = { x: 100, y: 190, scale: FULL_CARD_SCALE }
 const ENEMY_CARD = { x: 1520, y: 190, scale: FULL_CARD_SCALE }
-const CONTROL_CARD = { x: 420, y: 190, w: L.cardW, h: L.cardH }
-const INTENT_CARD = { x: 1200, y: 190, w: L.cardW, h: L.cardH }
+const CONTROL_CARD = {
+  x: 420,
+  y: 190,
+  w: L.controlCardW,
+  h: L.controlCardH,
+}
+const INTENT_CARD = {
+  x: 1200,
+  y: 190,
+  w: L.intentCardW,
+  h: L.intentCardH,
+}
 const TRAY_RECT = {
   x: CONTROL_CARD.x + 14,
   y: CONTROL_CARD.y + 180,
@@ -87,14 +114,14 @@ const CONTROL_Y = {
 const INTENT_Y = {
   name: INTENT_CARD.y + 24,
   trait: INTENT_CARD.y + 48,
-  staminaLabel: INTENT_CARD.y + 70,
-  staminaBar: INTENT_CARD.y + 82,
-  diceLabel: INTENT_CARD.y + 108,
-  dice: INTENT_CARD.y + 150,
-  mark: INTENT_CARD.y + 184,
-  attack: INTENT_CARD.y + 234,
-  defense: INTENT_CARD.y + 282,
-  recovery: INTENT_CARD.y + 330,
+  staminaLabel: INTENT_CARD.y + 68,
+  staminaBar: INTENT_CARD.y + 80,
+  diceLabel: INTENT_CARD.y + 112,
+  dice: INTENT_CARD.y + 154,
+  mark: INTENT_CARD.y + 190,
+  attack: INTENT_CARD.y + 240,
+  defense: INTENT_CARD.y + 288,
+  recovery: INTENT_CARD.y + 336,
 }
 
 export interface DiceDuelScreenOptions {
@@ -202,12 +229,12 @@ export class DiceDuelView {
       this.layer.add(this.subtitleText)
     }
 
-    // Help opens above the combat window; it sits left of the speed control.
+    // Help/speed share the header baseline with RU/EN and mute.
     addOutlineButton(scene, {
-      x: 1524,
-      y: 48,
-      width: 172,
-      height: 44,
+      x: HEADER_HELP_X,
+      y: L.headerCenterY,
+      width: HEADER_HELP_W,
+      height: L.headerBtnH,
       label: `? ${t('dice.helpButton')}`,
       parent: this.layer,
       pressSound: false,
@@ -215,10 +242,10 @@ export class DiceDuelView {
     })
 
     this.speedButton = addOutlineButton(scene, {
-      x: 1698,
-      y: 48,
-      width: 150,
-      height: 44,
+      x: HEADER_SPEED_X,
+      y: L.headerCenterY,
+      width: HEADER_SPEED_W,
+      height: L.headerBtnH,
       label: t('map.speedLabel', { speed: this.speed }),
       parent: this.layer,
       pressSound: false,
@@ -828,8 +855,8 @@ export class DiceDuelView {
       )
     }
 
-    // Enemy stamina meter (CBT-06): same 10-cell layout as the player's, but
-    // compact and shown on the intent card so its gate is readable.
+    // Enemy stamina meter (CBT-06/07): exactly the player meter footprint —
+    // same label size, 10 pips, bar height, gap, radius and stroke.
     this.intentContainer.add(
       scene.add
         .text(
@@ -841,14 +868,14 @@ export class DiceDuelView {
           }),
           {
             fontFamily: L.family.sans,
-            fontSize: L.font.tiny,
-            color: colorToCss(L.color.dim),
+            fontSize: L.meter.labelSize,
+            color: colorToCss(L.color.ink),
           },
         )
         .setOrigin(0, 0.5),
     )
     const enemyStaminaG = scene.add.graphics()
-    const enemySegGap = 3
+    const enemySegGap = L.meter.pipGap
     const enemySegW =
       (INTENT_CARD.w - 32 - (state.enemyMaxStamina - 1) * enemySegGap) /
       state.enemyMaxStamina
@@ -856,9 +883,25 @@ export class DiceDuelView {
       const filled = i < state.enemyStamina
       const px = left + i * (enemySegW + enemySegGap)
       enemyStaminaG.fillStyle(filled ? L.color.xp : L.color.overlay, 1)
-      enemyStaminaG.fillRoundedRect(px, INTENT_Y.staminaBar, enemySegW, 12, 4)
-      enemyStaminaG.lineStyle(1, filled ? L.color.xp : L.color.line, 1)
-      enemyStaminaG.strokeRoundedRect(px, INTENT_Y.staminaBar, enemySegW, 12, 4)
+      enemyStaminaG.fillRoundedRect(
+        px,
+        INTENT_Y.staminaBar,
+        enemySegW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
+      enemyStaminaG.lineStyle(
+        L.meter.strokeWidth,
+        filled ? L.color.xp : L.color.line,
+        1,
+      )
+      enemyStaminaG.strokeRoundedRect(
+        px,
+        INTENT_Y.staminaBar,
+        enemySegW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
     }
     this.intentContainer.add(enemyStaminaG)
 
@@ -1082,23 +1125,39 @@ export class DiceDuelView {
           }),
           {
             fontFamily: L.family.sans,
-            fontSize: L.font.small,
+            fontSize: L.meter.labelSize,
             color: colorToCss(L.color.ink),
           },
         )
         .setOrigin(0, 0.5),
     )
     const stG = scene.add.graphics()
-    const segGap = 4
+    const segGap = L.meter.pipGap
     const segW =
       (w - 32 - (state.maxStamina - 1) * segGap) / state.maxStamina
     for (let i = 0; i < state.maxStamina; i += 1) {
       const filled = i < state.stamina
       const px = innerX + i * (segW + segGap)
       stG.fillStyle(filled ? L.color.xp : L.color.overlay, 1)
-      stG.fillRoundedRect(px, CONTROL_Y.staminaBar, segW, 18, 5)
-      stG.lineStyle(1.5, filled ? L.color.xp : L.color.line, 1)
-      stG.strokeRoundedRect(px, CONTROL_Y.staminaBar, segW, 18, 5)
+      stG.fillRoundedRect(
+        px,
+        CONTROL_Y.staminaBar,
+        segW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
+      stG.lineStyle(
+        L.meter.strokeWidth,
+        filled ? L.color.xp : L.color.line,
+        1,
+      )
+      stG.strokeRoundedRect(
+        px,
+        CONTROL_Y.staminaBar,
+        segW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
     }
     this.controlContainer.add(stG)
 
@@ -1111,22 +1170,38 @@ export class DiceDuelView {
           t('dice.breakTitle', { value: state.breakMeter, max: threshold }),
           {
             fontFamily: L.family.sans,
-            fontSize: L.font.small,
+            fontSize: L.meter.labelSize,
             color: colorToCss(L.color.ink),
           },
         )
         .setOrigin(0, 0.5),
     )
     const bg = scene.add.graphics()
-    const breakGap = 8
+    const breakGap = L.meter.breakGap
     const breakW = (w - 32 - (threshold - 1) * breakGap) / threshold
     for (let i = 0; i < threshold; i += 1) {
       const filled = i < state.breakMeter
       const px = innerX + i * (breakW + breakGap)
       bg.fillStyle(filled ? L.color.gold : L.color.overlay, 1)
-      bg.fillRoundedRect(px, CONTROL_Y.breakBar, breakW, 18, 6)
-      bg.lineStyle(1.5, filled ? L.color.gold : L.color.line, 1)
-      bg.strokeRoundedRect(px, CONTROL_Y.breakBar, breakW, 18, 6)
+      bg.fillRoundedRect(
+        px,
+        CONTROL_Y.breakBar,
+        breakW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
+      bg.lineStyle(
+        L.meter.strokeWidth,
+        filled ? L.color.gold : L.color.line,
+        1,
+      )
+      bg.strokeRoundedRect(
+        px,
+        CONTROL_Y.breakBar,
+        breakW,
+        L.meter.pipH,
+        L.meter.radius,
+      )
     }
     this.controlContainer.add(bg)
 
@@ -1268,8 +1343,8 @@ export class DiceDuelView {
           }),
           {
             fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
+            fontSize: L.font.body,
+            color: colorToCss(L.color.ink),
             align: 'center',
             wordWrap: { width: 430, useAdvancedWrap: true },
           },
@@ -1315,8 +1390,8 @@ export class DiceDuelView {
         scene.add
           .text(cx, 508, t('dice.clickCardHint'), {
             fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
+            fontSize: L.font.body,
+            color: colorToCss(L.color.ink),
             align: 'center',
             wordWrap: { width: 430, useAdvancedWrap: true },
           })
@@ -1327,8 +1402,8 @@ export class DiceDuelView {
         scene.add
           .text(cx, 492, t('dice.dragHint'), {
             fontFamily: L.family.sans,
-            fontSize: L.font.small,
-            color: colorToCss(L.color.dim),
+            fontSize: L.font.body,
+            color: colorToCss(L.color.ink),
             align: 'center',
             wordWrap: { width: 430, useAdvancedWrap: true },
           })
@@ -1368,14 +1443,14 @@ export class DiceDuelView {
         g.fillStyle(L.color.surface, 1)
         g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
         g.fillStyle(L.color.mute, 0.1)
-        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 52, 10)
+        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 62, 10)
         g.lineStyle(2, L.color.mute, 0.85)
         g.strokeRoundedRect(x, 0, CARD_W, CARD_H, 14)
       } else {
         g.fillStyle(L.color.surface2, 1)
         g.fillRoundedRect(x, 0, CARD_W, CARD_H, 14)
         g.fillStyle(correctCounter ? L.color.success : color, correctCounter ? 0.18 : 0.12)
-        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 52, 10)
+        g.fillRoundedRect(x + 6, 6, CARD_W - 12, 62, 10)
         const borderColor = correctCounter
           ? L.color.success
           : hasDice
@@ -1396,7 +1471,7 @@ export class DiceDuelView {
           ? L.color.success
           : L.color.ink
       const title = scene.add
-        .text(x + CARD_W / 2, 27, t(`dice.action.${action}`), {
+        .text(x + CARD_W / 2, CARD_TITLE_Y, t(`dice.action.${action}`), {
           fontFamily: L.family.serif,
           fontSize: CARD_TITLE_FONT,
           color: colorToCss(titleColor),
@@ -1405,7 +1480,7 @@ export class DiceDuelView {
       this.cardsContainer.add(title)
 
       const slotLabel = scene.add
-        .text(x + 12, 54, t(`dice.slotLabel.${slot}`), {
+        .text(x + 12, CARD_META_Y, t(`dice.slotLabel.${slot}`), {
           fontFamily: L.family.sans,
           fontSize: CARD_SLOT_FONT,
           color: colorToCss(disabled ? L.color.mute : color),
@@ -1417,7 +1492,7 @@ export class DiceDuelView {
       const costText =
         cost > 0 ? t('dice.cost', { cost }) : t('dice.costFree')
       const costLabel = scene.add
-        .text(x + CARD_W - 12, 54, costText, {
+        .text(x + CARD_W - 12, CARD_META_Y, costText, {
           fontFamily: L.family.sans,
           fontSize: CARD_SLOT_FONT,
           color: colorToCss(
@@ -1428,23 +1503,26 @@ export class DiceDuelView {
       this.cardsContainer.add(costLabel)
 
       const desc = scene.add
-        .text(x + CARD_W / 2, 76, t(`dice.desc.${action}`), {
+        .text(x + CARD_W / 2, CARD_DESC_Y, t(`dice.desc.${action}`), {
           fontFamily: L.family.sans,
           fontSize: CARD_DESC_FONT,
-          color: colorToCss(disabled ? L.color.mute : L.color.dim),
+          color: colorToCss(disabled ? L.color.mute : L.color.ink),
           align: 'center',
+          lineSpacing: 1,
           wordWrap: { width: CARD_W - 24, useAdvancedWrap: true },
         })
         .setOrigin(0.5, 0)
       this.cardsContainer.add(desc)
 
       const preview = this.previewText(action)
+      const previewY = Math.max(CARD_PREVIEW_Y, CARD_DESC_Y + desc.height + 8)
       const previewText = scene.add
-        .text(x + CARD_W / 2, 140, preview.text, {
+        .text(x + CARD_W / 2, previewY, preview.text, {
           fontFamily: L.family.sans,
           fontSize: CARD_PREVIEW_FONT,
           color: colorToCss(preview.color),
           align: 'center',
+          lineSpacing: 2,
           wordWrap: { width: CARD_W - 20, useAdvancedWrap: true },
         })
         .setOrigin(0.5, 0)
@@ -1470,7 +1548,7 @@ export class DiceDuelView {
       const chipGap = 6
       const rowW = count > 0 ? count * MINI_DIE + (count - 1) * chipGap : 0
       const startX = x + (CARD_W - rowW) / 2
-      const chipY = 222
+      const chipY = CARD_CHIP_Y
       const indices = state.playerPlacement
         .map((entry, dieIndex) => ({ entry, dieIndex }))
         .filter((item) => item.entry === action)

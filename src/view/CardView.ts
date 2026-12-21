@@ -111,11 +111,14 @@ export class CardView extends Phaser.GameObjects.Container {
     )
 
     const fx = W - 42, fy = 42
+    const factionR = L.factionIconSize
     if (vm.traitActive && !vm.locked) {
-      for (let r = 34; r >= 24; r -= 3) { g.fillStyle(col, 0.10); g.fillCircle(fx, fy, r) }
+      for (let r = factionR + 10; r >= factionR; r -= 3) {
+        g.fillStyle(col, 0.10); g.fillCircle(fx, fy, r)
+      }
     }
-    g.fillStyle(L.color.bg, 1); g.fillCircle(fx, fy, 24)
-    g.lineStyle(3, col, 1); g.strokeCircle(fx, fy, 24)
+    g.fillStyle(L.color.bg, 1); g.fillCircle(fx, fy, factionR)
+    g.lineStyle(3, col, 1); g.strokeCircle(fx, fy, factionR)
     drawFactionIcon(g, vm.faction, fx, fy, col)
 
     for (let i = 1; i <= 3; i++) {
@@ -251,7 +254,7 @@ export class CardView extends Phaser.GameObjects.Container {
     cx: number,
     cy: number,
   ) {
-    const gx = cx - 26
+    const gx = cx - L.speedPipSize - 6
 
     g.fillStyle(L.color.xp, 1)
     g.fillPoints(
@@ -271,7 +274,11 @@ export class CardView extends Phaser.GameObjects.Container {
   }
 
   private artifactIcon(g: Phaser.GameObjects.Graphics, a: string | null, cx: number, cy: number) {
-    if (!a) { g.lineStyle(2, L.color.mute, 1); g.strokeCircle(cx, cy, 9); return }
+    if (!a) {
+      g.lineStyle(2, L.color.mute, 1)
+      g.strokeCircle(cx, cy, L.artifactIconSize)
+      return
+    }
     const col = ART_COLOR[a] ?? L.color.xp
     g.fillStyle(col, 1)
     if (a === 'vitality') { g.fillCircle(cx - 4, cy - 3, 5); g.fillCircle(cx + 4, cy - 3, 5); g.fillTriangle(cx - 9, cy - 1, cx + 9, cy - 1, cx, cy + 10) }

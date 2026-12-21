@@ -81,9 +81,9 @@ const RIGHT_HALF_CENTER = (PANEL_CENTER_X + PANEL_RIGHT) / 2
 
 /** Swap control sits to the left of the help/speed buttons in the duel header. */
 const SWAP_BUTTON_X = 1340
-const SWAP_BUTTON_Y = 48
+const SWAP_BUTTON_Y = L.headerCenterY
 const SWAP_BUTTON_W = 150
-const SWAP_BUTTON_H = 44
+const SWAP_BUTTON_H = L.headerBtnH
 
 const FACTIONS: readonly Faction[] = ['light', 'darkness', 'horde', 'demon']
 

@@ -3,9 +3,14 @@ import { getLocale, onLocale, setLocale } from '../i18n.ts'
 import { L, VIEW } from './layout.ts'
 import { colorToCss } from './presentation.ts'
 
-const TOGGLE_SIZE = 44
-/** Sits immediately left of the mute control (mute center is W - margin - 22). */
-const TOGGLE_RIGHT = VIEW.W - L.margin - 22 - 52
+const TOGGLE_SIZE = L.headerBtnH
+/** Sits immediately left of the mute control with the same 8 px header gap. */
+const TOGGLE_RIGHT =
+  VIEW.W -
+  L.margin -
+  L.headerBtnH / 2 -
+  L.headerBtnH -
+  L.headerToggleGap
 
 /**
  * Visible RU/EN switch in the shared header. Selecting a locale persists it in
@@ -16,7 +21,7 @@ const TOGGLE_RIGHT = VIEW.W - L.margin - 22 - 52
 export function addLocaleToggle(
   scene: Phaser.Scene,
   x = TOGGLE_RIGHT,
-  y = 38,
+  y = L.headerCenterY,
 ): Phaser.GameObjects.Container {
   const container = scene.add.container(x, y).setDepth(200)
   const bg = scene.add.graphics()
